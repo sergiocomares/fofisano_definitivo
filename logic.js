@@ -35,69 +35,75 @@
   function randomItem(items) {
     return items[Math.floor(Math.random() * items.length)];
   }
-  function randomCalisthenics(candidates, size, sessions) {
-    if (![4, 6, 8].includes(size)) throw new Error("Selecciona un entrenamiento corto, normal o completo.");
+  function availableExercises(type, exercises, profile, safetySets, muscles) {
+    const selectedMuscles = muscles && muscles.map(normalize);
+    return exercises.filter(ex => isAllowed(ex, profile, safetySets) &&
+      (type === "Personalizado" ? !selectedMuscles || selectedMuscles.includes(normalize(ex.muscle)) : ex.types.includes(type)));
+  }
+  function exerciseGroup(type, ex) {
+    if (type === "Calistenia") return ex.group;
+    if (type === "Full Body") return ex.types.includes("Tren superior") ? "Tren superior" : "Tren inferior";
+    return ex.muscle;
+  }
+  function randomWorkout(type, candidates, size, sessions, sets) {
+    if (![6, 8, 10].includes(size)) throw new Error("Selecciona 6, 8 o 10 ejercicios.");
     if (candidates.length < size) throw new Error("Solo hay " + candidates.length + " ejercicios disponibles sin restricciones; selecciona un entrenamiento más corto o revisa el material.");
+    if (type === "Full Body" && (!candidates.some(ex => ex.types.includes("Tren superior")) || !candidates.some(ex => ex.types.includes("Tren inferior"))))
+      throw new Error("Full Body necesita ejercicios disponibles tanto de tren superior como de tren inferior.");
     const remaining = candidates.slice();
     const chosen = [];
     const counts = {};
+    const muscleCounts = {};
+    const recentCounts = {};
+    const recent = sessions.filter(session => session.status === "finalizada").slice()
+      .sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, 5);
+    recent.forEach((session, index) => (session.exercises || []).forEach(ex => {
+      const key = normalize(ex.name);
+      recentCounts[key] = (recentCounts[key] || 0) + 5 - index;
+    }));
+    sets.filter(set => set.date).slice().sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, 30)
+      .forEach(set => { const key = normalize(set.exercise); recentCounts[key] = (recentCounts[key] || 0) + 1; });
     while (chosen.length < size) {
-      const minimum = Math.min(...remaining.map(ex => counts[ex.group] || 0));
-      const groups = [...new Set(remaining.filter(ex => (counts[ex.group] || 0) === minimum).map(ex => ex.group))];
-      const group = randomItem(groups);
-      const item = randomItem(remaining.filter(ex => ex.group === group));
+      const minimum = Math.min(...remaining.map(ex => counts[exerciseGroup(type, ex)] || 0));
+      let pool = remaining.filter(ex => (counts[exerciseGroup(type, ex)] || 0) === minimum);
+      const minimumMuscle = Math.min(...pool.map(ex => muscleCounts[normalize(ex.muscle)] || 0));
+      pool = pool.filter(ex => (muscleCounts[normalize(ex.muscle)] || 0) === minimumMuscle);
+      const minimumRecent = Math.min(...pool.map(ex => recentCounts[normalize(ex.name)] || 0));
+      const item = randomItem(pool.filter(ex => (recentCounts[normalize(ex.name)] || 0) === minimumRecent));
       chosen.push(item);
       remaining.splice(remaining.indexOf(item), 1);
+      const group = exerciseGroup(type, item);
       counts[group] = (counts[group] || 0) + 1;
+      const muscle = normalize(item.muscle);
+      muscleCounts[muscle] = (muscleCounts[muscle] || 0) + 1;
     }
-    const last = sessions.filter(session => session.type === "Calistenia").slice()
+    const last = sessions.filter(session => session.type === type).slice()
       .sort((a, b) => String(b.date).localeCompare(String(a.date)))[0];
     const previous = new Set((last && last.exercises || []).map(ex => normalize(ex.name)));
     if (previous.size === size && chosen.every(ex => previous.has(normalize(ex.name))) && remaining.length) {
-      const sameGroup = remaining.flatMap(ex => chosen.filter(item => item.group === ex.group).map(item => ({ ex, item })));
+      const sameGroup = remaining.flatMap(ex => chosen.filter(item => exerciseGroup(type, item) === exerciseGroup(type, ex)).map(item => ({ ex, item })));
       const replacement = sameGroup.length ? randomItem(sameGroup) : { ex: randomItem(remaining), item: randomItem(chosen) };
       chosen[chosen.indexOf(replacement.item)] = replacement.ex;
     }
     return chosen;
   }
-  function calisReplacementOptions(session, exercises, profile, safetySets) {
+  function replacementOptions(session, exercises, profile, safetySets, index) {
     const used = new Set([...(session.exercises || []).map(ex => ex.name), ...(session.discardedExercises || [])].map(normalize));
-    return exercises.filter(ex => ex.types.includes("Calistenia") && !used.has(normalize(ex.name)) && isAllowed(ex, profile, safetySets));
+    let options = availableExercises(session.type, exercises, profile, safetySets, session.selectedMuscles).filter(ex => !used.has(normalize(ex.name)));
+    if (session.type === "Full Body" && Number.isInteger(index)) {
+      const others = session.exercises.filter((ex, i) => i !== index).map(ex => exercises.find(item => normalize(item.name) === normalize(ex.name))).filter(Boolean);
+      for (const region of ["Tren superior", "Tren inferior"]) {
+        if (!others.some(ex => ex.types.includes(region))) options = options.filter(ex => ex.types.includes(region));
+      }
+    }
+    return options;
   }
-  function generate(type, exercises, profile, sessions, sets, selected, safetySets = sets, calisSize = 6) {
-    const allowed = exercises.filter(ex => isAllowed(ex, profile, safetySets));
-    let candidates = type === "Personalizado"
-      ? allowed.filter(ex => (selected || []).includes(ex.name))
-      : allowed.filter(ex => ex.types.includes(type));
-    if (type === "Calistenia" && selected && selected.length) {
+  function generate(type, exercises, profile, sessions, sets, selected, safetySets = sets, size = 6, selectedMuscles = null) {
+    let candidates = availableExercises(type, exercises, profile, safetySets, selectedMuscles);
+    if (selected && selected.length) {
       candidates = candidates.filter(ex => selected.includes(ex.name));
       if (candidates.length !== selected.length) throw new Error("Algún ejercicio seleccionado ya no está disponible o está restringido. Revisa la selección.");
-    }
-    const recent = sessions.filter(s => s.status === "finalizada").slice().sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, 5);
-    const count = {};
-    const muscleCount = {};
-    recent.forEach((session, index) => {
-      (session.exercises || []).forEach(ex => {
-        count[normalize(ex.name)] = (count[normalize(ex.name)] || 0) + (5 - index);
-        muscleCount[normalize(ex.muscle)] = (muscleCount[normalize(ex.muscle)] || 0) + (5 - index);
-      });
-      const recentSets = sets.filter(set => set.date).slice().sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, 30);
-      recentSets.forEach(set => {
-        count[normalize(set.exercise)] = (count[normalize(set.exercise)] || 0) + 1;
-      });
-    });
-    if (type === "Calistenia" && !(selected && selected.length)) {
-      candidates = randomCalisthenics(candidates, calisSize, sessions);
-    } else if (type !== "Personalizado" && type !== "Calistenia") {
-      candidates = candidates.map(ex => ({ ex, score: (count[normalize(ex.name)] || 0) * 10 + (muscleCount[normalize(ex.muscle)] || 0) - (sets.some(set => normalize(set.exercise) === normalize(ex.name)) ? 0.3 : 0) + Math.random() }))
-        .sort((a, b) => a.score - b.score).map(item => item.ex);
-      if (type === "Full Body") {
-        const upper = candidates.filter(ex => ex.types.includes("Tren superior")).slice(0, 3);
-        const lower = candidates.filter(ex => ex.types.includes("Tren inferior")).slice(0, 3);
-        candidates = upper.concat(lower);
-      } else candidates = candidates.slice(0, type === "Cardio" ? 2 : 6);
-      candidates.sort((a, b) => a.order - b.order);
-    }
+    } else candidates = randomWorkout(type, candidates, size, sessions, sets);
     if (!candidates.length) throw new Error("No hay ejercicios disponibles sin restricciones. Revisa tu perfil y el material.");
     const muscles = [...new Set(candidates.map(ex => ex.muscle))];
     return {
@@ -145,5 +151,5 @@
         return (index + 1) + ". " + ex.name + " " + ex.sets + "x" + ex.reps + (row ? " (" + loadText(row) + ")" : "");
       }).join("\n");
   }
-  window.FofisanoLogic = { normalize, isAllowed, latestLoads, historyAfter, lastHistoryRow, generate, sessionExercise, calisReplacementOptions, loadText, calisNotes, calisNotesText, formatWorkout };
+  window.FofisanoLogic = { normalize, isAllowed, latestLoads, historyAfter, lastHistoryRow, availableExercises, generate, sessionExercise, replacementOptions, loadText, calisNotes, calisNotesText, formatWorkout };
 }());

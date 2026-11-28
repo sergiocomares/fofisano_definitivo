@@ -4,7 +4,7 @@
   const logic = window.FofisanoLogic;
   const $ = selector => document.querySelector(selector);
   const escapeHtml = value => String(value == null ? "" : value).replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]));
-  const views = ["connection", "home", "training", "calisthenics", "custom", "workout", "profile", "history", "statistics"];
+  const views = ["connection", "home", "training", "calisthenics", "workout", "profile", "history", "statistics"];
   const localKey = "fofisano-local-v2";
   let data = null;
   let current = null;
@@ -17,14 +17,19 @@
   let timerPaused = false;
   let savingSet = false;
   let startingSession = false;
+  let setupType = "";
+  let reviewExercise = null;
   let lastSaved = null;
+  let guestMode = false;
+  let guestHistory = [];
+  let connecting = false;
   function notice(message, error = false) {
     $("#notice").innerHTML = message ? '<div class="notice' + (error ? " error" : "") + '">' + escapeHtml(message) + "</div>" : "";
   }
   function show(view) {
     document.body.classList.remove("typing");
     views.forEach(id => { $("#" + id).hidden = id !== view; });
-    const active = ["training", "calisthenics", "custom", "workout"].includes(view) ? "training" : view;
+    const active = ["training", "calisthenics", "workout"].includes(view) ? "training" : view;
     for (const name of ["home", "training", "history", "statistics", "profile"]) {
       const button = $("#nav-" + name);
       if (name === active) button.setAttribute("aria-current", "page");
@@ -33,6 +38,7 @@
     window.scrollTo(0, 0);
   }
   function persist() {
+    if (guestMode) return true;
     try {
       localStorage.setItem(localKey, JSON.stringify({
         profile: data.profile, sessions: data.sessions,
@@ -82,8 +88,8 @@
   }
   function connectionState(connected) {
     const state = $("#connection-state");
-    state.className = "connection-state" + (connected ? " connected" : "");
-    state.innerHTML = "<span></span>" + (connected ? "Conectado con Google Sheets" : "Sin conexión con Google Sheets");
+    state.className = "connection-state" + (connected && !guestMode ? " connected" : "");
+    state.innerHTML = "<span></span>" + (guestMode ? "Demostración sin conexión con Google Sheets" : connected ? "Conectado con Google Sheets" : "Sin conexión con Google Sheets");
   }
   function effectiveSets(history) {
     const result = [];
@@ -104,7 +110,7 @@
   }
   async function refresh() {
     try {
-      const result = await api.request("bootstrap");
+      const result = await request("bootstrap");
       if (!result || !Array.isArray(result.history) || result.history.some(row => !row || !Number.isInteger(row.row) || row.row < 2)) {
         throw new Error("El backend no devolvió un historial con números de fila válidos.");
       }
@@ -116,6 +122,83 @@
       throw error;
     }
   }
+  async function request(action, payload) {
+    if (!guestMode) return api.request(action, payload);
+    if (action === "bootstrap") return { history: structuredClone(guestHistory) };
+    if (action === "saveSet") {
+      const set = payload.set;
+      let row = guestHistory.find(item => item.operationId === set.operationId);
+      if (!row) {
+        row = { ...set, row: logic.lastHistoryRow(guestHistory) + 1, dateDisplay: dateText(set.date), weightDisplay: String(set.weight) };
+        guestHistory.push(row);
+      }
+      return structuredClone(row);
+    }
+    throw new Error("Operación no disponible en la demostración.");
+  }
+  function startGuest() {
+    const date = new Date().toISOString();
+    const exercise = logic.sessionExercise(window.FofisanoData.exercises.find(item => item.name === "Press de pecho en máquina"));
+    const session = {
+      id: "demostracion-inicial", date, type: "Tren superior", name: "Sesión de demostración",
+      goal: "Ejemplo ficticio", muscles: ["Pecho"], secondary: [], exercises: [exercise], status: "finalizada", duration: 30, notes: ""
+    };
+    guestHistory = [{ row: 2, date, dateDisplay: dateText(date), exercise: exercise.name, number: 1, weight: 25,
+      weightDisplay: "25", reps: 10, notes: "Datos de demostración", pain: false, sessionId: session.id, operationId: "demostracion-inicial" }];
+    data = {
+      profile: { age: 30, height: 175, weight: 75, level: "intermedio", goal: "Entrenamiento de ejemplo",
+        environment: "gimnasio", equipment: ["máquina", "mancuernas", "barra", "polea", "peso corporal", "cinta", "bicicleta"],
+        discomfort: "", restricted: [] },
+      exercises: window.FofisanoData.exercises, sessions: [session], archivedSessions: [], historyCutoffRow: 1, statsCutoffRow: 1,
+      allHistory: structuredClone(guestHistory), history: [], sets: [], statsHistory: [], allSets: []
+    };
+    current = null;
+    exerciseIndex = 0;
+    seriesNumber = 1;
+    drafts = {};
+    reviewExercise = null;
+    lastSaved = null;
+    setupType = "";
+    setTimerSeconds(90);
+    applyHistoryFilters();
+    connectionState(false);
+    updateHome();
+    show("home");
+    notice("Datos de demostración: los cambios solo se conservan mientras esté abierto el modo invitado.");
+  }
+  $("#guest-enter").addEventListener("click", () => {
+    if (connecting || guestMode) return;
+    $("#access-key").value = "";
+    guestMode = true;
+    $("#guest-banner").hidden = false;
+    $("#guest-reset").hidden = false;
+    $("#profile-storage").textContent = "El perfil de demostración se guarda solo en memoria.";
+    $("#history-management-info").textContent = "Los cambios afectan solo a los datos de demostración.";
+    startGuest();
+  });
+  $("#guest-reset").addEventListener("click", () => {
+    if (savingSet || startingSession) { notice("Espera a que termine la operación en curso.", true); return; }
+    if (window.confirm("¿Reiniciar los datos de demostración? Se perderán los cambios de invitado.")) startGuest();
+  });
+  $("#guest-exit").addEventListener("click", () => {
+    if (savingSet || startingSession) { notice("Espera a que termine la operación en curso.", true); return; }
+    setTimerSeconds(90);
+    guestMode = false;
+    guestHistory = [];
+    data = null;
+    current = null;
+    drafts = {};
+    reviewExercise = null;
+    lastSaved = null;
+    $("#guest-banner").hidden = true;
+    $("#guest-reset").hidden = true;
+    $("#profile-storage").textContent = "El perfil se guarda únicamente en este dispositivo.";
+    $("#history-management-info").textContent = "Los cambios afectan solo a este dispositivo. Google Sheets conserva todos los registros.";
+    $("#access-key").value = "";
+    connectionState(false);
+    show("connection");
+    notice("Has salido del modo invitado. Los datos de demostración se han descartado.");
+  });
   async function run(button, work) {
     button.disabled = true;
     notice("");
@@ -125,30 +208,41 @@
   }
   $("#connect-form").addEventListener("submit", event => {
     event.preventDefault();
+    if (guestMode || connecting) return;
+    connecting = true;
+    $("#guest-enter").disabled = true;
     run(event.submitter, async () => {
-      api.setKey($("#access-key").value);
-      const local = readLocal();
-      data = {
-        profile: local.profile, exercises: window.FofisanoData.exercises, sessions: local.sessions,
-        archivedSessions: local.archivedSessions || [], historyCutoffRow: local.historyCutoffRow || 1, statsCutoffRow: local.statsCutoffRow || 1,
-        allHistory: [], history: [], sets: [], statsHistory: [], allSets: []
-      };
-      try { await refresh(); }
-      catch (error) { data = null; api.setKey(""); throw error; }
-      $("#access-key").value = "";
-      if (local && local.session) {
-        current = local.session;
-        const index = data.sessions.findIndex(session => session.id === current.id);
-        if (index >= 0) data.sessions[index] = current;
-        else if (!data.archivedSessions.some(session => session.id === current.id)) data.sessions.push(current);
-        exerciseIndex = Math.max(0, Math.min(Number(local.exerciseIndex) || 0, current.exercises.length - 1));
-        seriesNumber = Math.max(1, Math.min(Number(local.seriesNumber) || 1, current.exercises[exerciseIndex].sets));
-        drafts = local.drafts || {};
-        setTimerSeconds(current.exercises[exerciseIndex].rest || 90);
+      try {
+        api.setKey($("#access-key").value);
+        const local = readLocal();
+        data = {
+          profile: local.profile, exercises: window.FofisanoData.exercises, sessions: local.sessions,
+          archivedSessions: local.archivedSessions || [], historyCutoffRow: local.historyCutoffRow || 1, statsCutoffRow: local.statsCutoffRow || 1,
+          allHistory: [], history: [], sets: [], statsHistory: [], allSets: []
+        };
+        await refresh();
+        $("#access-key").value = "";
+        if (local && local.session) {
+          current = local.session;
+          const index = data.sessions.findIndex(session => session.id === current.id);
+          if (index >= 0) data.sessions[index] = current;
+          else if (!data.archivedSessions.some(session => session.id === current.id)) data.sessions.push(current);
+          exerciseIndex = Math.max(0, Math.min(Number(local.exerciseIndex) || 0, current.exercises.length - 1));
+          seriesNumber = Math.max(1, Math.min(Number(local.seriesNumber) || 1, current.exercises[exerciseIndex].sets));
+          drafts = local.drafts || {};
+          setTimerSeconds(current.exercises[exerciseIndex].rest || 90);
+        }
+        updateHome();
+        show("home");
+        notice("Conectado a Google Sheets.");
+      } catch (error) {
+        data = null;
+        api.setKey("");
+        throw error;
+      } finally {
+        connecting = false;
+        $("#guest-enter").disabled = false;
       }
-      updateHome();
-      show("home");
-      notice("Conectado a Google Sheets.");
     });
   });
   document.addEventListener("click", event => {
@@ -186,7 +280,7 @@
       if (!persist()) { data.profile = previous; throw new Error("No se pudo guardar el perfil en este dispositivo."); }
       updateHome();
       show("home");
-      notice("Perfil guardado en este dispositivo.");
+      notice(guestMode ? "Perfil de demostración guardado en memoria." : "Perfil guardado en este dispositivo.");
     });
   });
   const managementButtons = ["#clear-history", "#reset-stats", "#restore-history"].map($);
@@ -229,8 +323,9 @@
         throw new Error("No se pudo guardar el cambio en este dispositivo.");
       }
       applyHistoryFilters();
-      notice(action === "clear" ? "Historial ocultado y estadísticas reiniciadas en este dispositivo." :
-        action === "stats" ? "Estadísticas reiniciadas en este dispositivo." : "Historial y estadísticas restaurados en este dispositivo.");
+      const location = guestMode ? "en la demostración" : "en este dispositivo";
+      notice(action === "clear" ? "Historial ocultado y estadísticas reiniciadas " + location + "." :
+        action === "stats" ? "Estadísticas reiniciadas " + location + "." : "Historial y estadísticas restaurados " + location + ".");
     } catch (error) {
       notice(error.message || "No se pudo actualizar la gestión del historial.", true);
     } finally { managementButtons.forEach(item => { item.disabled = false; }); }
@@ -238,16 +333,18 @@
   $("#clear-history").addEventListener("click", () => manageHistory("clear"));
   $("#reset-stats").addEventListener("click", () => manageHistory("stats"));
   $("#restore-history").addEventListener("click", () => manageHistory("restore"));
-  async function start(type, selected, calisEquipment, calisSize) {
+  async function start(type, selected, calisEquipment, size, muscles) {
     if (startingSession) throw new Error("Espera a que termine la creación de la sesión.");
     if (current && current.status === "en curso") throw new Error("Ya tienes una sesión en curso. Continúala o finalízala antes de crear otra.");
     startingSession = true;
     try {
       await refresh();
       const profile = type === "Calistenia" ? { ...data.profile, equipment: calisEquipment } : data.profile;
-      const session = logic.generate(type, data.exercises, profile, data.sessions, data.sets, selected, data.allSets, calisSize);
+      const session = logic.generate(type, data.exercises, profile, data.sessions, data.sets, selected, data.allSets, size, muscles);
       if (type === "Calistenia") session.calisEquipment = calisEquipment;
+      if (type === "Personalizado") session.selectedMuscles = muscles;
       current = session;
+      reviewExercise = null;
       exerciseIndex = 0;
       seriesNumber = 1;
       lastSaved = null;
@@ -258,13 +355,13 @@
       updateHome();
       renderWorkout();
       show("workout");
-      notice("Sesión guardada en este dispositivo. Las series se guardan por separado en Google Sheets.");
+      notice(guestMode ? "Sesión de demostración creada en memoria." : "Sesión guardada en este dispositivo. Las series se guardan por separado en Google Sheets.");
     } finally { startingSession = false; }
   }
   function openTraining(button) {
     if (!data) { show("connection"); notice("Conecta primero con Google Sheets.", true); return; }
     if (current && current.status === "en curso") {
-      run(button, async () => { await refresh(); renderWorkout(); show("workout"); });
+      run(button, async () => { await refresh(); reviewExercise = null; renderWorkout(); show("workout"); });
     } else show("training");
   }
   $("#start-training").addEventListener("click", event => openTraining(event.currentTarget));
@@ -292,38 +389,55 @@
     if (!button) return;
     run(button, async () => {
       if (current && current.status === "en curso") throw new Error("Ya tienes una sesión en curso. Continúala o finalízala antes de crear otra.");
-      if (button.dataset.type === "Calistenia") {
-        await refresh();
-        $("#calisthenics-feedback").textContent = "";
-        $("#calisthenics-equipment").querySelectorAll("input").forEach(input => { input.checked = false; });
-        $("#calisthenics-list").innerHTML = "";
-        renderCalisthenics();
-        show("calisthenics");
-      } else if (button.dataset.type === "Personalizado") {
-        const options = data.exercises.filter(ex => logic.isAllowed(ex, data.profile, data.allSets));
-        $("#custom-list").innerHTML = options.map(ex => '<label><input type="checkbox" name="exercise" value="' + escapeHtml(ex.name) + '"><span>' + escapeHtml(ex.name) + ' <small>' + escapeHtml(ex.muscle) + "</small></span></label>").join("") || "<p>No hay ejercicios disponibles sin restricciones.</p>";
-        show("custom");
-      } else await start(button.dataset.type);
+      await refresh();
+      setupType = button.dataset.type;
+      $("#setup-title").textContent = setupType;
+      $("#calisthenics-feedback").textContent = "";
+      $("#manual-feedback").textContent = "";
+      $("#calisthenics-equipment-card").hidden = setupType !== "Calistenia";
+      $("#custom-muscles-card").hidden = setupType !== "Personalizado";
+      $("#calisthenics-equipment").querySelectorAll("input").forEach(input => { input.checked = false; });
+      $('input[name="calis-size"][value="6"]').checked = true;
+      $("#calisthenics-list").innerHTML = "";
+      if (setupType === "Personalizado") {
+        const options = logic.availableExercises(setupType, data.exercises, data.profile, data.allSets);
+        const muscles = [...new Set(options.map(ex => ex.muscle))].sort((a, b) => a.localeCompare(b, "es"));
+        $("#custom-muscles").innerHTML = muscles.map(muscle => '<label><input type="checkbox" value="' + escapeHtml(muscle) + '" checked> ' + escapeHtml(muscle) + "</label>").join("");
+      }
+      renderCalisthenics();
+      show("calisthenics");
     });
   });
   function calisEquipment() {
     return ["peso corporal", ...[...$("#calisthenics-equipment").querySelectorAll("input:checked")].map(input => input.value)];
   }
+  function selectedMuscles() {
+    return setupType === "Personalizado" ? [...$("#custom-muscles").querySelectorAll("input:checked")].map(input => input.value) : null;
+  }
   function renderCalisthenics() {
     const list = $("#calisthenics-list");
     const selected = new Set([...list.querySelectorAll("input:checked")].map(input => input.value));
-    const profile = { ...data.profile, equipment: calisEquipment() };
-    const options = data.exercises.filter(ex => ex.types.includes("Calistenia") && logic.isAllowed(ex, profile, data.allSets));
+    const profile = setupType === "Calistenia" ? { ...data.profile, equipment: calisEquipment() } : data.profile;
+    const options = logic.availableExercises(setupType, data.exercises, profile, data.allSets, selectedMuscles());
     list.innerHTML = options.map(ex => '<label><input type="checkbox" name="exercise" value="' + escapeHtml(ex.name) + '"' +
       (selected.has(ex.name) ? " checked" : "") + '><span>' + escapeHtml(ex.name) + ' <small>' +
       escapeHtml(ex.muscle) + " · " + escapeHtml(ex.equipment) + "</small></span></label>").join("") || "<p>No hay ejercicios disponibles sin restricciones.</p>";
   }
   $("#calisthenics-equipment").addEventListener("change", renderCalisthenics);
+  $("#custom-muscles").addEventListener("change", renderCalisthenics);
   async function startCalisthenics(selected, size) {
     $("#calisthenics-feedback").textContent = "";
-    try { await start("Calistenia", selected, calisEquipment(), size); }
+    $("#manual-feedback").textContent = "";
+    try {
+      const muscles = selectedMuscles();
+      if (muscles && !muscles.length) throw new Error("Selecciona al menos un grupo muscular.");
+      if (![6, 8, 10].includes(size)) throw new Error("Selecciona 6, 8 o 10 ejercicios.");
+      if (selected.length && selected.length !== size) throw new Error("Selecciona exactamente " + size + " ejercicios.");
+      await start(setupType, selected, calisEquipment(), size, muscles);
+    }
     catch (error) {
       $("#calisthenics-feedback").textContent = error.message || "No se pudo crear el entrenamiento.";
+      $("#manual-feedback").textContent = error.message || "No se pudo crear el entrenamiento.";
       throw error;
     }
   }
@@ -335,32 +449,31 @@
     event.preventDefault();
     const selected = [...$("#calisthenics-list").querySelectorAll("input:checked")].map(input => input.value);
     if (!selected.length) {
-      $("#calisthenics-feedback").textContent = "Selecciona al menos un ejercicio o usa GENERAR ENTRENAMIENTO.";
-      notice("Selecciona al menos un ejercicio o usa GENERAR ENTRENAMIENTO.", true);
+      $("#calisthenics-feedback").textContent = "Selecciona ejercicios o usa ENTRENAMIENTO ALEATORIO.";
+      $("#manual-feedback").textContent = "Selecciona ejercicios o usa ENTRENAMIENTO ALEATORIO.";
+      notice("Selecciona ejercicios o usa ENTRENAMIENTO ALEATORIO.", true);
       return;
     }
-    run(event.submitter, () => startCalisthenics(selected));
-  });
-  $("#custom-form").addEventListener("submit", event => {
-    event.preventDefault();
-    const selected = [...event.target.querySelectorAll("input:checked")].map(input => input.value);
-    if (!selected.length) { notice("Selecciona al menos un ejercicio.", true); return; }
-    run(event.submitter, () => start("Personalizado", selected));
+    const size = $('input[name="calis-size"]:checked');
+    run(event.submitter, () => startCalisthenics(selected, size ? Number(size.value) : 0));
   });
   $("#resume").addEventListener("click", event => run(event.currentTarget, async () => {
     await refresh();
+    reviewExercise = null;
     renderWorkout();
     show("workout");
   }));
   function draftKey(exercise, number) { return exercise + "|" + number; }
+  function currentExercise() { return reviewExercise || current.exercises[exerciseIndex]; }
   function renderWorkout() {
     document.body.classList.remove("typing");
-    const ex = current.exercises[exerciseIndex];
+    const ex = currentExercise();
     if (!ex) { notice("La sesión no contiene ejercicios válidos.", true); return; }
     seriesNumber = Math.max(1, Math.min(seriesNumber, ex.sets));
     const latest = logic.latestLoads(data.history)[logic.normalize(ex.name)];
     const catalogue = data.exercises.find(item => item.name === ex.name);
     const calisthenics = !!(ex.calisthenics || (catalogue && catalogue.calisthenics));
+    const cardio = !!(catalogue && catalogue.types.includes("Cardio"));
     const unit = ex.unit || (catalogue && catalogue.unit) || "repeticiones";
     const profile = current.type === "Calistenia" ? { ...data.profile, equipment: current.calisEquipment || ["peso corporal"] } : data.profile;
     const restricted = !logic.isAllowed(catalogue || { name: ex.name, restricted: true }, profile, data.allSets);
@@ -368,12 +481,16 @@
       Number(row.number) < seriesNumber && row.reps !== "" && row.reps != null).sort((a, b) => Number(b.number) - Number(a.number))[0];
     $("#workout-summary").innerHTML = '<div class="workout-heading"><p class="eyebrow">' + escapeHtml(current.type) + '</p><h2>' + escapeHtml(current.name) + '</h2><details><summary>Detalles del entrenamiento</summary><p>' + escapeHtml(current.goal) + '</p><p class="muted">Principales: ' + escapeHtml(current.muscles.join(", ")) + " · Secundarios: " + escapeHtml(current.secondary.join(", ") || "—") + "</p></details></div>";
     $("#session-notes").value = current.notes || "";
-    let html = '<article class="card exercise-card"><div class="exercise-title"><p class="eyebrow">EJERCICIO ' + (exerciseIndex + 1) + " DE " + current.exercises.length + '</p><div class="progress-track"><span style="width:' + ((exerciseIndex + 1) / current.exercises.length * 100) + '%"></span></div><h2>' + escapeHtml(ex.name) + '</h2><p class="exercise-meta">' + escapeHtml(ex.muscle) + " · " + ex.sets + " series × " + escapeHtml(ex.reps) + " · Descanso " + ex.rest + " s</p></div>";
-    if (current.type === "Calistenia" && current.status === "en curso") {
-      html += '<div class="replacement-actions"><button type="button" class="secondary" data-replace>SIGUIENTE EJERCICIO</button><button type="button" class="secondary" data-replace>No puedo realizarlo</button></div><div id="replacement-feedback" class="replacement-options" role="status" aria-live="polite"></div>';
+    let html = '<article class="card exercise-card"><div class="exercise-title"><p class="eyebrow">' +
+      (reviewExercise ? "EJERCICIO RETIRADO DE LA SESIÓN" : "EJERCICIO " + (exerciseIndex + 1) + " DE " + current.exercises.length) +
+      '</p><div class="progress-track"><span style="width:' + ((exerciseIndex + 1) / current.exercises.length * 100) + '%"></span></div><h2>' + escapeHtml(ex.name) + '</h2><p class="exercise-meta">' + escapeHtml(ex.muscle) + " · " + ex.sets + " series × " + escapeHtml(ex.reps) + " · Descanso " + ex.rest + " s</p></div>";
+    if (reviewExercise) {
+      html += '<button type="button" class="secondary wide" data-review-return>Volver a la sesión</button>';
+    } else if (current.status === "en curso") {
+      html += '<div class="replacement-actions"><button type="button" class="secondary" data-replace>CAMBIAR EJERCICIO</button><button type="button" class="secondary" data-replace>No puedo realizarlo</button></div><div id="replacement-feedback" class="replacement-options" role="status" aria-live="polite"></div>';
     }
     html += '<div class="load-badge">' + (calisthenics ? "Último lastre" : "Última carga") + ': <strong>' + escapeHtml(logic.loadText(latest)) + "</strong>" +
-      (previousSet ? '<p>Serie anterior: ' + escapeHtml(previousSet.reps) + " " + escapeHtml(logic.calisNotes(previousSet.notes).unit || (current.type === "Cardio" ? "minutos" : "repeticiones")) + "</p>" : '<p>Serie anterior: sin registro</p>') + "</div>";
+      (previousSet ? '<p>Serie anterior: ' + escapeHtml(previousSet.reps) + " " + escapeHtml(logic.calisNotes(previousSet.notes).unit || (cardio ? "minutos" : "repeticiones")) + "</p>" : '<p>Serie anterior: sin registro</p>') + "</div>";
     if (restricted) html += '<p class="tag">Ejercicio restringido o no disponible. Si provoca molestias, detente y no lo realices.</p>';
     if (calisthenics && catalogue && catalogue.alternatives) html += '<p class="muted">Opciones de dificultad: ' + escapeHtml(catalogue.alternatives) + " Solo si las toleras.</p>";
     html += '<div class="series-tabs" aria-label="Seleccionar serie">';
@@ -390,20 +507,24 @@
     const confirmed = saved && !draft;
     html += '</div><form class="set-form" data-number="' + seriesNumber + '"><div class="set-head"><h3>Serie ' + seriesNumber + '</h3><span class="set-status' + (confirmed ? ' saved' : '') + '">' + (confirmed ? "Guardada · corregir añade una fila" : "Pendiente") + '</span></div><div class="set-fields">' +
       (calisthenics ? '<label>' + (unit === "segundos" ? "Segundos" : "Repeticiones") + '<input name="reps" type="number" min="0" max="10000" step="1" inputmode="numeric" required value="' + escapeHtml(set.reps == null ? "" : set.reps) + '"></label><label>Lastre adicional (kg) <small>Opcional; vacío significa sin lastre.</small><input name="weight" type="number" min="0" max="2000" step="0.1" inputmode="decimal" value="' + escapeHtml(set.weight == null ? "" : set.weight) + '"></label><label>Asistencia <small>Opcional: banda, máquina o nivel utilizado.</small><input name="assistance" maxlength="100" value="' + escapeHtml(details.assistance || "") + '"></label>' :
-        '<label>Peso (kg)<input name="weight" type="number" min="0" max="2000" step="0.1" inputmode="decimal" required value="' + escapeHtml(set.weight == null ? "" : set.weight) + '"></label><label>' + (current.type === "Cardio" ? "Minutos" : "Repeticiones") + '<input name="reps" type="number" min="0" max="10000" step="1" inputmode="numeric" required value="' + escapeHtml(set.reps == null ? "" : set.reps) + '"></label>') +
-      '</div><details' + (details.notes ? " open" : "") + '><summary>Observaciones</summary><label>Nota opcional<input name="notes" maxlength="500" value="' + escapeHtml(details.notes || "") + '"></label></details><label class="pain"><input name="pain" type="checkbox" ' + (set.pain ? "checked" : "") + '> Dolor o molestias</label><p id="exercise-feedback" class="muted" role="status">' + (lastSaved && lastSaved.sessionId === current.id && lastSaved.exercise === ex.name && lastSaved.number === seriesNumber && confirmed ? "✓ Serie guardada en Google Sheets." : "") + '</p><button type="submit">GUARDAR SERIE</button></form><button id="quick-rest" class="secondary wide" type="button">Iniciar descanso · <span id="quick-rest-time">' + escapeHtml(timerText(timerRemaining)) + "</span></button>";
+        '<label>Peso (kg)<input name="weight" type="number" min="0" max="2000" step="0.1" inputmode="decimal" required value="' + escapeHtml(set.weight == null ? "" : set.weight) + '"></label><label>' + (cardio ? "Minutos" : "Repeticiones") + '<input name="reps" type="number" min="0" max="10000" step="1" inputmode="numeric" required value="' + escapeHtml(set.reps == null ? "" : set.reps) + '"></label>') +
+      '</div><details' + (details.notes ? " open" : "") + '><summary>Observaciones</summary><label>Nota opcional<input name="notes" maxlength="500" value="' + escapeHtml(details.notes || "") + '"></label></details><label class="pain"><input name="pain" type="checkbox" ' + (set.pain ? "checked" : "") + '> Dolor o molestias</label>' +
+      (draft && draft.pending ? '<button type="button" class="secondary wide" data-restore-pending>Restablecer datos del guardado pendiente</button>' : "") +
+      '<p id="exercise-feedback" class="muted" role="status">' + (lastSaved && lastSaved.sessionId === current.id && lastSaved.exercise === ex.name && lastSaved.number === seriesNumber && confirmed ? (guestMode ? "✓ Serie de demostración guardada en memoria." : "✓ Serie guardada en Google Sheets.") : "") + '</p><button type="submit">GUARDAR SERIE</button></form><button id="quick-rest" class="secondary wide" type="button">Iniciar descanso · <span id="quick-rest-time">' + escapeHtml(timerText(timerRemaining)) + "</span></button>";
     $("#exercise-view").innerHTML = html + "</article>";
     $("#previous").disabled = exerciseIndex === 0;
     $("#next").disabled = exerciseIndex === current.exercises.length - 1;
-    $("#next").textContent = current.type === "Calistenia" ? "Ir al siguiente →" : "Siguiente →";
+    $("#previous").hidden = !!reviewExercise;
+    $("#next").hidden = !!reviewExercise;
+    $("#next").textContent = "Ir al siguiente →";
     $("#finish-workout").hidden = current.status === "finalizada";
   }
-  function replaceCalisthenics(muscle) {
+  function replaceExercise(muscle) {
     const ex = current.exercises[exerciseIndex];
     const feedback = $("#replacement-feedback");
-    if (current.type !== "Calistenia" || current.status !== "en curso") return;
-    if (savingSet || data.allSets.some(row => row.sessionId === current.id && logic.normalize(row.exercise) === logic.normalize(ex.name))) {
-      feedback.textContent = "No se puede descartar: hay una serie guardada o en proceso.";
+    if (reviewExercise || current.status !== "en curso") return;
+    if (savingSet) {
+      feedback.textContent = "Espera a que termine el guardado de la serie.";
       return;
     }
     const keys = Object.keys(drafts).filter(key => key.startsWith(ex.name + "|"));
@@ -411,8 +532,8 @@
       feedback.textContent = "Hay un guardado sin confirmar. Reinténtalo antes de cambiar de ejercicio.";
       return;
     }
-    const profile = { ...data.profile, equipment: current.calisEquipment || ["peso corporal"] };
-    const available = logic.calisReplacementOptions(current, data.exercises, profile, data.allSets);
+    const profile = current.type === "Calistenia" ? { ...data.profile, equipment: current.calisEquipment || ["peso corporal"] } : data.profile;
+    const available = logic.replacementOptions(current, data.exercises, profile, data.allSets, exerciseIndex);
     if (!available.length) {
       feedback.textContent = "No quedan alternativas disponibles sin repetir o sin restricciones.";
       return;
@@ -426,12 +547,16 @@
     }
     const candidates = muscle ? available.filter(item => logic.normalize(item.muscle) === logic.normalize(muscle)) : sameMuscle;
     if (!candidates.length) { feedback.textContent = "Ese grupo ya no tiene alternativas disponibles."; return; }
-    if (keys.length && !window.confirm("Hay datos sin guardar para este ejercicio. ¿Descartarlos y cambiar de ejercicio?")) return;
+    const hasSaved = data.allSets.some(row => row.sessionId === current.id && logic.normalize(row.exercise) === logic.normalize(ex.name));
+    if ((hasSaved || keys.length) && !window.confirm(
+      (hasSaved ? "Las series guardadas permanecerán en el historial y podrán corregirse. " : "") +
+      (keys.length ? "Los datos sin guardar de este ejercicio se descartarán. " : "") + "¿Cambiar de ejercicio?")) return;
     const replacement = candidates[Math.floor(Math.random() * candidates.length)];
-    const previous = { exercises: current.exercises, discardedExercises: current.discardedExercises, muscles: current.muscles,
+    const previous = { exercises: current.exercises, discardedExercises: current.discardedExercises, retiredExercises: current.retiredExercises, muscles: current.muscles,
       secondary: current.secondary, drafts, seriesNumber };
     current.exercises = current.exercises.map((item, index) => index === exerciseIndex ? logic.sessionExercise(replacement) : item);
     current.discardedExercises = [...(current.discardedExercises || []), ex.name];
+    if (hasSaved) current.retiredExercises = [...(current.retiredExercises || []), ex];
     current.muscles = [...new Set(current.exercises.map(item => item.muscle))];
     current.secondary = [...new Set(current.exercises.flatMap(item => {
       const entry = data.exercises.find(candidate => candidate.name === item.name);
@@ -443,6 +568,7 @@
     if (!persist()) {
       current.exercises = previous.exercises;
       current.discardedExercises = previous.discardedExercises;
+      current.retiredExercises = previous.retiredExercises;
       current.muscles = previous.muscles;
       current.secondary = previous.secondary;
       drafts = previous.drafts;
@@ -463,17 +589,37 @@
       renderWorkout();
     } else {
       const group = event.target.closest("button[data-replacement-muscle]");
-      if (group) replaceCalisthenics(group.dataset.replacementMuscle);
-      else if (event.target.closest("button[data-replace]")) replaceCalisthenics();
+      if (group) replaceExercise(group.dataset.replacementMuscle);
+      else if (event.target.closest("button[data-replace]")) replaceExercise();
+      else if (event.target.closest("button[data-restore-pending]")) {
+        if (savingSet) { $("#exercise-feedback").textContent = "Espera a que termine el guardado anterior."; return; }
+        const ex = currentExercise();
+        const key = draftKey(ex.name, seriesNumber);
+        const previous = drafts[key];
+        if (!previous || !previous.pending) return;
+        const pending = previous.pending;
+        const catalogue = data.exercises.find(item => item.name === ex.name);
+        const calisthenics = !!(ex.calisthenics || (catalogue && catalogue.calisthenics));
+        const details = calisthenics ? logic.calisNotes(pending.notes) : { notes: pending.notes };
+        drafts[key] = { weight: String(pending.weight), reps: String(pending.reps), notes: details.notes,
+          assistance: details.assistance || "", pain: pending.pain, pending };
+        if (!persist()) { drafts[key] = previous; return; }
+        renderWorkout();
+        $("#exercise-feedback").textContent = "Datos restablecidos. Pulsa GUARDAR SERIE para reintentar.";
+      }
+      else if (event.target.closest("button[data-review-return]")) { reviewExercise = null; seriesNumber = 1; renderWorkout(); }
       else if (event.target.closest("#quick-rest")) startTimer();
     }
   });
   $("#exercise-view").addEventListener("input", event => {
     const form = event.target.closest(".set-form");
     if (!form) return;
-    drafts[draftKey(current.exercises[exerciseIndex].name, Number(form.dataset.number))] = {
+    const key = draftKey(currentExercise().name, Number(form.dataset.number));
+    const pending = drafts[key] && drafts[key].pending;
+    drafts[key] = {
       weight: form.elements.weight.value, reps: form.elements.reps.value,
-      notes: form.elements.notes.value, assistance: form.elements.assistance ? form.elements.assistance.value : "", pain: form.elements.pain.checked
+      notes: form.elements.notes.value, assistance: form.elements.assistance ? form.elements.assistance.value : "", pain: form.elements.pain.checked,
+      ...(pending ? { pending } : {})
     };
     const status = form.querySelector(".set-status");
     if (status) { status.textContent = "Pendiente"; status.className = "set-status"; }
@@ -486,11 +632,11 @@
     event.preventDefault();
     const form = event.target;
     const session = current;
-    const currentExercise = current.exercises[exerciseIndex];
-    const exercise = currentExercise.name;
+    const exerciseDetails = currentExercise();
+    const exercise = exerciseDetails.name;
     const catalogue = data.exercises.find(item => item.name === exercise);
-    const calisthenics = !!(currentExercise.calisthenics || (catalogue && catalogue.calisthenics));
-    const unit = currentExercise.unit || (catalogue && catalogue.unit) || "repeticiones";
+    const calisthenics = !!(exerciseDetails.calisthenics || (catalogue && catalogue.calisthenics));
+    const unit = exerciseDetails.unit || (catalogue && catalogue.unit) || "repeticiones";
     const assistance = calisthenics ? form.elements.assistance.value.trim() : "";
     const userNotes = form.elements.notes.value.trim();
     const notes = calisthenics ? logic.calisNotesText(unit, assistance, userNotes) : userNotes;
@@ -518,11 +664,15 @@
         const key = draftKey(exercise, number);
         const draft = drafts[key] || {};
         if (notes.length > 500) throw new Error("Las observaciones y la asistencia son demasiado largas para guardarlas juntas.");
+        if (draft.pending && (draft.pending.weight !== Number(form.elements.weight.value) || draft.pending.reps !== Number(form.elements.reps.value) ||
+            draft.pending.notes !== notes || draft.pending.pain !== form.elements.pain.checked)) {
+          throw new Error("Hay un guardado sin confirmar. Restablece sus datos y reinténtalo antes de cambiarlos.");
+        }
         const set = draft.pending || { sessionId: session.id, operationId: crypto.randomUUID(), date, exercise, number, weight: Number(form.elements.weight.value), reps: Number(form.elements.reps.value), notes, pain: form.elements.pain.checked };
         drafts[key] = { weight: form.elements.weight.value, reps: form.elements.reps.value, notes: form.elements.notes.value, assistance, pain: form.elements.pain.checked, pending: set };
         if (!persist()) throw new Error("No se pudo conservar el borrador para un reintento seguro.");
         let savedRow;
-        try { savedRow = await api.request("saveSet", { set }); }
+        try { savedRow = await request("saveSet", { set }); }
         catch (error) { connectionState(false); throw error; }
         await refresh();
         if (savedRow && savedRow.row > data.historyCutoffRow) {
@@ -538,9 +688,10 @@
           lastSaved = { sessionId: session.id, exercise, number };
           renderWorkout();
         }
-        notice(set.pain ? "Serie guardada. El ejercicio queda restringido para futuras sesiones; detente si sientes dolor." : "Serie guardada en Google Sheets.");
+        notice(guestMode ? "Serie de demostración guardada en memoria." : set.pain ? "Serie guardada. El ejercicio queda restringido para futuras sesiones; detente si sientes dolor." : "Serie guardada en Google Sheets.");
       } catch (error) {
-        if (current && current.id === session.id && current.exercises[exerciseIndex].name === exercise && seriesNumber === number) {
+        if (current && current.id === session.id && currentExercise().name === exercise && seriesNumber === number) {
+          renderWorkout();
           const feedback = $("#exercise-feedback");
           feedback.className = "form-error";
           feedback.textContent = "No se pudo confirmar el guardado. " + (error.message || "Inténtalo de nuevo.");
@@ -559,7 +710,7 @@
     event.preventDefault();
     run(event.submitter, async () => {
       if (!persist()) throw new Error("No se pudieron guardar las observaciones en este dispositivo.");
-      notice("Observaciones guardadas en este dispositivo.");
+      notice(guestMode ? "Observaciones de demostración guardadas en memoria." : "Observaciones guardadas en este dispositivo.");
     });
   });
   $("#copy-workout").addEventListener("click", event => run(event.currentTarget, async () => {
@@ -588,7 +739,7 @@
     current = null;
     updateHome();
     show("home");
-    notice("Entrenamiento finalizado en este dispositivo. Las series confirmadas permanecen en Google Sheets.");
+    notice(guestMode ? "Entrenamiento de demostración finalizado en memoria." : "Entrenamiento finalizado en este dispositivo. Las series confirmadas permanecen en Google Sheets.");
   }));
   function timerText(milliseconds) {
     const remaining = Math.max(0, Math.ceil(milliseconds / 1000));
@@ -671,7 +822,9 @@
     if (!sessions.length) html += '<p class="muted">Todavía no hay entrenamientos.</p>';
     for (const session of sessions) {
       const sets = data.sets.filter(s => s.sessionId === session.id);
-      html += '<div class="history-item"><strong>' + escapeHtml(session.name) + '</strong><p class="muted">' + dateText(session.date) + " · " + escapeHtml(session.status) + " · " + escapeHtml((session.muscles || []).join(", ")) + '</p><p>' + (sets.length ? sets.map(s => escapeHtml(s.exercise) + ": " + escapeHtml(historySetText(s))).join("<br>") : "Sin series registradas.") + '</p><button class="secondary history-open" data-id="' + escapeHtml(session.id) + '" type="button">Ver o corregir series</button></div>';
+      const retired = (session.retiredExercises || []).filter(ex => sets.some(set => logic.normalize(set.exercise) === logic.normalize(ex.name)));
+      html += '<div class="history-item"><strong>' + escapeHtml(session.name) + '</strong><p class="muted">' + dateText(session.date) + " · " + escapeHtml(session.status) + " · " + escapeHtml((session.muscles || []).join(", ")) + '</p><p>' + (sets.length ? sets.map(s => escapeHtml(s.exercise) + ": " + escapeHtml(historySetText(s))).join("<br>") : "Sin series registradas.") + '</p><button class="secondary history-open" data-id="' + escapeHtml(session.id) + '" type="button">Ver o corregir series</button>' +
+        retired.map(ex => '<button class="secondary history-open" data-id="' + escapeHtml(session.id) + '" data-review="' + escapeHtml(ex.name) + '" type="button">Corregir ' + escapeHtml(ex.name) + "</button>").join("") + "</div>";
     }
     html += '</div><div class="card"><h3>Historial de series</h3><p class="muted">Se muestran las filas visibles, incluidas correcciones. Una celda vacía no se interpreta como cero.</p>';
     const groups = new Map();
@@ -716,6 +869,7 @@
   $("#history-content").addEventListener("click", event => {
     const button = event.target.closest(".history-open");
     if (!button) return;
+    if (savingSet) { notice("Espera a que termine el guardado de la serie.", true); return; }
     if (current && current.status === "en curso" && current.id !== button.dataset.id) { notice("Finaliza tu sesión en curso antes de editar otra.", true); return; }
     const session = data.sessions.find(s => s.id === button.dataset.id);
     if (!session) { notice("No se encontró la sesión.", true); return; }
@@ -727,6 +881,9 @@
       drafts = {};
       setTimerSeconds(session.exercises[0].rest || 90);
     }
+    reviewExercise = button.dataset.review ? (session.retiredExercises || []).find(ex => ex.name === button.dataset.review) : null;
+    if (button.dataset.review && !reviewExercise) { notice("No se encontró el ejercicio retirado.", true); return; }
+    seriesNumber = 1;
     persist();
     renderWorkout();
     show("workout");

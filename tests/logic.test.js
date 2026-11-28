@@ -23,9 +23,9 @@ test("se excluyen restricciones del perfil, catálogo, dolor y material", () => 
   assert.equal(logic.isAllowed(exercises[1], profile, [{ exercise: "press", pain: false }]), true);
 });
 test("Full Body combina trenes y personalizado no elude restricciones", () => {
-  const session = logic.generate("Full Body", exercises, profile, [], []);
+  const session = logic.generate("Full Body", exercises, profile, [], [], ["Press", "Prensa"]);
   assert.deepEqual(Array.from(session.exercises, ex => ex.name), ["Press", "Prensa"]);
-  assert.throws(() => logic.generate("Personalizado", exercises, profile, [], [], ["Jalón amplio"]), /sin restricciones/);
+  assert.throws(() => logic.generate("Personalizado", exercises, profile, [], [], ["Jalón amplio"]), /restringido/);
 });
 test("una sesión reciente reduce la prioridad del ejercicio repetido", () => {
   const many = Array.from({ length: 7 }, (_, index) => ({
@@ -79,7 +79,7 @@ test("el corte por fila oculta registros antiguos incluso sin fecha y admite nue
 });
 test("ocultar el historial no elimina las restricciones por dolor al generar", () => {
   const painful = [{ exercise: "Press", pain: true }];
-  assert.throws(() => logic.generate("Personalizado", exercises, profile, [], [], ["Press"], painful), /sin restricciones/);
+  assert.throws(() => logic.generate("Personalizado", exercises, profile, [], [], ["Press"], painful), /restringido/);
 });
 test("calistenia usa el material elegido, permite selección propia y excluye tirones y dolor", () => {
   const catalog = context.window.FofisanoData.exercises;
@@ -109,7 +109,7 @@ test("calistenia conserva unidad, asistencia y observaciones sin interpretar not
 test("el generador de calistenia equilibra grupos disponibles y respeta los tamaños sin repetir", () => {
   const catalog = context.window.FofisanoData.exercises;
   const park = { ...profile, equipment: ["peso corporal"], restricted: [] };
-  for (const size of [4, 6, 8]) {
+  for (const size of [6, 8, 10]) {
     const session = logic.generate("Calistenia", catalog, park, [], [], [], [], size);
     assert.equal(session.exercises.length, size);
     assert.equal(new Set(session.exercises.map(ex => ex.name)).size, size);
@@ -118,7 +118,7 @@ test("el generador de calistenia equilibra grupos disponibles y respeta los tama
     const counts = Array.from(session.exercises.reduce((map, ex) => map.set(ex.group, (map.get(ex.group) || 0) + 1), new Map()).values());
     assert.ok(Math.max(...counts) - Math.min(...counts) <= 1);
   }
-  assert.throws(() => logic.generate("Calistenia", catalog, { ...park, restricted: catalog.map(ex => ex.name) }, [], [], [], [], 4), /Solo hay 0/);
+  assert.throws(() => logic.generate("Calistenia", catalog, { ...park, restricted: catalog.map(ex => ex.name) }, [], [], [], [], 6), /Solo hay 0/);
 });
 test("dos sesiones consecutivas difieren si hay alternativas y los descartes no reaparecen", () => {
   const catalog = context.window.FofisanoData.exercises;
@@ -129,9 +129,46 @@ test("dos sesiones consecutivas difieren si hay alternativas y los descartes no 
     assert.notDeepEqual(Array.from(next.exercises, ex => ex.name).sort(), Array.from(first.exercises, ex => ex.name).sort());
   }
   const discarded = "Flexiones clásicas";
-  const session = { exercises: first.exercises, discardedExercises: [discarded] };
-  const options = logic.calisReplacementOptions(session, catalog, park, [{ exercise: "Plancha lateral", pain: true }]);
+  const session = { type: "Calistenia", exercises: first.exercises, discardedExercises: [discarded] };
+  const options = logic.replacementOptions(session, catalog, park, [{ exercise: "Plancha lateral", pain: true }]);
   assert.ok(options.every(ex => ex.name !== discarded && ex.name !== "Plancha lateral"));
   assert.ok(options.every(ex => !first.exercises.some(used => used.name === ex.name)));
   assert.ok(options.every(ex => !ex.restricted));
+});
+test("todas las modalidades generan 6, 8 y 10 ejercicios compatibles sin duplicados", () => {
+  const data = context.window.FofisanoData;
+  for (const type of ["Tren superior", "Tren inferior", "Full Body", "Cardio", "Calistenia", "Personalizado"]) {
+    const user = type === "Calistenia" ? { ...data.profile, equipment: ["peso corporal"] } : data.profile;
+    for (const size of [6, 8, 10]) {
+      const session = logic.generate(type, data.exercises, user, [], [], [], [], size);
+      assert.equal(session.exercises.length, size, type + " " + size);
+      assert.equal(new Set(session.exercises.map(ex => logic.normalize(ex.name))).size, size);
+      const source = session.exercises.map(ex => data.exercises.find(item => item.name === ex.name));
+      assert.ok(source.every(ex => logic.isAllowed(ex, user, []) && (type === "Personalizado" || ex.types.includes(type))));
+      const options = logic.replacementOptions(session, data.exercises, user, [], 0);
+      assert.ok(options.length > 0);
+      assert.ok(options.every(ex => !session.exercises.some(item => item.name === ex.name)));
+      if (type === "Full Body") {
+        assert.equal(source.filter(ex => ex.types.includes("Tren superior")).length, size / 2);
+        assert.equal(source.filter(ex => ex.types.includes("Tren inferior")).length, size / 2);
+      }
+    }
+  }
+});
+test("personalizado filtra músculos y rechaza material o tirones no permitidos", () => {
+  const data = context.window.FofisanoData;
+  const user = data.profile;
+  const chosen = ["Pecho", "Hombros", "Tríceps"];
+  const session = logic.generate("Personalizado", data.exercises, user, [], [], [], [], 6, chosen);
+  assert.ok(session.exercises.every(ex => chosen.includes(ex.muscle)));
+  const options = logic.replacementOptions({ ...session, selectedMuscles: chosen }, data.exercises, user, []);
+  assert.ok(options.every(ex => chosen.includes(ex.muscle) && logic.isAllowed(ex, user, [])));
+  assert.throws(() => logic.generate("Cardio", data.exercises, { ...user, equipment: ["cinta"] }, [], [], [], [], 6), /Solo hay/);
+  assert.throws(() => logic.generate("Full Body", data.exercises, { ...user, equipment: ["mancuernas"], restricted: ["Sentadilla goblet"] }, [], [], [], [], 6), /Solo hay|Full Body necesita/);
+  const upperOnly = Array.from({ length: 6 }, (_, index) => ({ ...exercises[1], name: "Press " + index }));
+  assert.throws(() => logic.generate("Full Body", upperOnly, profile, [], [], [], [], 6), /Full Body necesita/);
+  const upper = data.exercises.find(ex => ex.name === "Press de pecho en máquina");
+  const lower = data.exercises.filter(ex => ex.types.includes("Tren inferior") && logic.isAllowed(ex, user, [])).slice(0, 5);
+  const sessionWithOneUpper = { type: "Full Body", exercises: [upper, ...lower] };
+  assert.ok(logic.replacementOptions(sessionWithOneUpper, data.exercises, user, [], 0).every(ex => ex.types.includes("Tren superior")));
 });

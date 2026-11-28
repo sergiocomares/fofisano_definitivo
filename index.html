@@ -34,6 +34,10 @@
     <div><p class="eyebrow">MI ENTRENAMIENTO. MI PROGRESO.</p><h1>FOFISANO <span>DEFINITIVO</span></h1></div>
     <button class="icon-button" id="profile-nav" type="button" aria-label="Abrir perfil"><svg class="icon"><use href="#i-profile"></use></svg></button>
   </header>
+  <div id="guest-banner" class="guest-banner" hidden>
+    <div><strong>MODO INVITADO · DEMOSTRACIÓN</strong><small>DATOS DE DEMOSTRACIÓN · Solo en memoria</small></div>
+    <button id="guest-exit" class="secondary" type="button">SALIR DEL MODO INVITADO</button>
+  </div>
   <main>
     <div id="notice" role="status" aria-live="polite"></div>
     <p id="connection-state" class="connection-state"><span></span>Sin conectar con Google Sheets</p>
@@ -44,6 +48,8 @@
         <label class="grow">Clave de acceso<input id="access-key" type="password" autocomplete="off" required></label>
         <button type="submit">Conectar</button>
       </form>
+      <button id="guest-enter" class="secondary wide" type="button">ENTRAR COMO INVITADO</button>
+      <p class="muted">Explora y prueba la aplicación sin conectar tus datos.</p>
       <p class="muted">Configura primero la URL del backend en config.js. Consulta el README para desplegarlo.</p>
     </section>
     <section id="home" hidden>
@@ -73,30 +79,26 @@
     </section>
     <section id="calisthenics" hidden>
       <button class="back" data-training type="button">← Entrenamientos</button>
-      <p class="eyebrow">AL AIRE LIBRE</p><h2>Calistenia</h2>
+      <p class="eyebrow">PREPARA TU SESIÓN</p><h2 id="setup-title"></h2>
       <form id="calisthenics-form">
-        <div class="card"><h3>Material disponible hoy</h3><p class="muted">El suelo se incluye siempre. Marca solo lo que hay en tu parque.</p>
+        <div class="card" id="calisthenics-equipment-card" hidden><h3>Material disponible hoy</h3><p class="muted">El suelo se incluye siempre. Marca solo lo que hay en tu parque.</p>
           <div class="check-list" id="calisthenics-equipment">
             <label><input type="checkbox" name="equipment" value="barra de dominadas"> Barra de dominadas</label>
             <label><input type="checkbox" name="equipment" value="paralelas"> Paralelas</label>
             <label><input type="checkbox" name="equipment" value="apoyo elevado"> Apoyo elevado y estable</label>
           </div>
         </div>
-        <fieldset class="card calis-size"><legend>Duración del entrenamiento</legend>
-          <label><input type="radio" name="calis-size" value="4"> Corto · 4 ejercicios</label>
-          <label><input type="radio" name="calis-size" value="6" checked> Normal · 6 ejercicios</label>
-          <label><input type="radio" name="calis-size" value="8"> Completo · 8 ejercicios</label>
+        <div class="card" id="custom-muscles-card" hidden><h3>Grupos musculares</h3><p class="muted">Elige los grupos que quieres entrenar.</p><div id="custom-muscles" class="check-list"></div></div>
+        <fieldset class="card calis-size"><legend>Número de ejercicios</legend>
+          <label><input type="radio" name="calis-size" value="6" checked> 6 ejercicios</label>
+          <label><input type="radio" name="calis-size" value="8"> 8 ejercicios</label>
+          <label><input type="radio" name="calis-size" value="10"> 10 ejercicios</label>
         </fieldset>
         <p class="safety">Los tirones restringidos permanecen excluidos. Ninguna alternativa se considera segura automáticamente.</p>
-        <button id="generate-calisthenics" type="button" class="wide">GENERAR ENTRENAMIENTO</button>
+        <button id="generate-calisthenics" type="button" class="wide">ENTRENAMIENTO ALEATORIO</button>
         <p id="calisthenics-feedback" class="form-error" role="status" aria-live="polite"></p>
-        <div class="card manual-calis"><h3>O elige tus ejercicios</h3><p class="muted">La selección manual no utiliza el tamaño elegido arriba.</p><div id="calisthenics-list" class="check-list"></div><button type="submit" class="secondary wide">Crear sesión con la selección</button></div>
+        <details class="card manual-calis"><summary>Seleccionar ejercicios manualmente</summary><p class="muted">Elige exactamente el número de ejercicios indicado arriba.</p><div id="calisthenics-list" class="check-list"></div><p id="manual-feedback" class="form-error" role="status" aria-live="polite"></p><button type="submit" class="secondary wide">Crear sesión con la selección</button></details>
       </form>
-    </section>
-    <section id="custom" hidden>
-      <button class="back" data-home type="button">← Inicio</button><h2>Entrenamiento personalizado</h2>
-      <p>Selecciona ejercicios disponibles y sin restricciones.</p>
-      <form id="custom-form"><div id="custom-list" class="check-list"></div><button type="submit" class="wide">Crear sesión</button></form>
     </section>
     <section id="workout" hidden>
       <button class="back" data-home type="button">← Inicio</button>
@@ -108,7 +110,7 @@
     </section>
     <section id="profile" hidden>
       <button class="back" data-home type="button">← Inicio</button><p class="eyebrow">TU PUNTO DE PARTIDA</p><h2>Perfil y restricciones</h2>
-      <p class="muted">El perfil se guarda únicamente en este dispositivo.</p>
+      <p id="profile-storage" class="muted">El perfil se guarda únicamente en este dispositivo.</p>
       <form id="profile-form" class="card form-grid">
         <label>Edad<input name="age" type="number" min="1" max="120" required></label>
         <label>Altura (cm)<input name="height" type="number" min="1" max="250" required></label>
@@ -123,10 +125,11 @@
       </form>
       <div class="card">
         <h3>Gestión del historial</h3>
-        <p>Los cambios afectan solo a este dispositivo. Google Sheets conserva todos los registros.</p>
+        <p id="history-management-info">Los cambios afectan solo a este dispositivo. Google Sheets conserva todos los registros.</p>
         <button id="clear-history" class="secondary wide" type="button">Limpiar historial de la aplicación</button>
         <button id="reset-stats" class="secondary wide" type="button">Reiniciar estadísticas</button>
         <button id="restore-history" class="secondary wide" type="button">Restaurar historial y estadísticas</button>
+        <button id="guest-reset" class="secondary wide" type="button" hidden>Reiniciar demostración</button>
       </div>
     </section>
     <section id="history" hidden>

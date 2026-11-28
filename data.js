@@ -14,6 +14,8 @@
     ["Press hombro en máquina","Hombros","máquina",false,"Tren superior|Full Body","Tríceps",3,"8-12",90,15],
     ["Elevaciones laterales","Hombros","mancuernas",false,"Tren superior|Full Body","",3,"12-15",60,30],
     ["Tríceps en polea","Tríceps","polea",false,"Tren superior|Full Body","",3,"10-15",60,40],
+    ["Press inclinado en máquina","Pecho","máquina",false,"Tren superior|Full Body","Tríceps|Hombros",3,"8-12",90,16],
+    ["Press de hombros con mancuernas","Hombros","mancuernas",false,"Tren superior|Full Body","Tríceps",3,"8-12",90,17],
     ["Jalón amplio","Espalda","polea",true,"Tren superior|Full Body","Bíceps",3,"8-12",90,12],
     ["Pullover en polea","Espalda","polea",true,"Tren superior|Full Body","Hombros",3,"10-12",90,12],
     ["Remo en máquina","Espalda","máquina",true,"Tren superior|Full Body","Bíceps",3,"8-12",90,12],
@@ -27,7 +29,17 @@
     ["Máquina de abdominales","Abdominales","máquina",false,"Tren inferior|Full Body","",3,"10-15",60,50],
     ["Plancha","Abdominales","peso corporal",false,"Tren inferior|Full Body|Calistenia","",3,"30-45 s",60,50],
     ["Cinta de correr","Cardio","cinta",false,"Cardio","Piernas",1,"20 min",0,10],
-    ["Bicicleta estática","Cardio","bicicleta",false,"Cardio","Piernas",1,"20 min",0,20]
+    ["Bicicleta estática","Cardio","bicicleta",false,"Cardio","Piernas",1,"20 min",0,20],
+    ["Caminata en cinta","Cardio","cinta",false,"Cardio","Piernas",1,"5 min",30,21],
+    ["Caminata inclinada en cinta","Cardio","cinta",false,"Cardio","Piernas",1,"5 min",30,22],
+    ["Marcha en el sitio","Cardio","peso corporal",false,"Cardio","Piernas",1,"5 min",30,23],
+    ["Paso lateral continuo","Cardio","peso corporal",false,"Cardio","Piernas",1,"5 min",30,24],
+    ["Caminata con pasos atrás","Cardio","peso corporal",false,"Cardio","Piernas",1,"5 min",30,25],
+    ["Rodillas elevadas en marcha","Cardio","peso corporal",false,"Cardio","Piernas",1,"5 min",30,26],
+    ["Talones a glúteos en marcha","Cardio","peso corporal",false,"Cardio","Piernas",1,"5 min",30,27],
+    ["Pasos de tijera sin salto","Cardio","peso corporal",false,"Cardio","Piernas",1,"5 min",30,28],
+    ["Baile aeróbico suave","Cardio","peso corporal",false,"Cardio","Piernas",1,"5 min",30,29],
+    ["Marcha con pasos diagonales","Cardio","peso corporal",false,"Cardio","Piernas",1,"5 min",30,30]
   ];
   const exercises = rows.map(([name, muscle, equipment, restricted, types, secondary, sets, reps, rest, order]) =>
     ({ name, muscle, equipment, restricted, types: types.split("|"), secondary: secondary ? secondary.split("|") : [], sets, reps, rest, order }));
@@ -57,7 +69,11 @@
     ["Dead bug", "Abdominales", "peso corporal", false, "", "8-12 por lado", 54, "Reduce el recorrido o mueve solo las piernas."]
   ];
   calisthenics.forEach(([name, muscle, equipment, restricted, secondary, reps, order, alternatives, unit]) => {
-    exercises.push({ name, muscle, equipment, restricted, types: ["Calistenia"], secondary: secondary ? secondary.split("|") : [],
+    const group = calisGroups[muscle];
+    const types = ["Calistenia"];
+    if (group === "Empuje") types.push("Tren superior", "Full Body");
+    if (group === "Piernas" || group === "Core") types.push("Tren inferior", "Full Body");
+    exercises.push({ name, muscle, equipment, restricted, types, secondary: secondary ? secondary.split("|") : [],
       sets: 3, reps, rest: 60, order, calisthenics: true, unit: unit || "repeticiones", group: calisGroups[muscle], alternatives });
   });
   window.FofisanoData = { profile, exercises };
