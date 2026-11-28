@@ -33,6 +33,10 @@
     let candidates = type === "Personalizado"
       ? allowed.filter(ex => (selected || []).includes(ex.name))
       : allowed.filter(ex => ex.types.includes(type));
+    if (type === "Calistenia" && selected && selected.length) {
+      candidates = candidates.filter(ex => selected.includes(ex.name));
+      if (candidates.length !== selected.length) throw new Error("Algún ejercicio seleccionado ya no está disponible o está restringido. Revisa la selección.");
+    }
     const recent = sessions.filter(s => s.status === "finalizada").slice().sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, 5);
     const count = {};
     const muscleCount = {};
@@ -46,7 +50,7 @@
         count[normalize(set.exercise)] = (count[normalize(set.exercise)] || 0) + 1;
       });
     });
-    if (type !== "Personalizado") {
+    if (type !== "Personalizado" && !(type === "Calistenia" && selected && selected.length)) {
       candidates = candidates.map(ex => ({ ex, score: (count[normalize(ex.name)] || 0) * 10 + (muscleCount[normalize(ex.muscle)] || 0) - (sets.some(set => normalize(set.exercise) === normalize(ex.name)) ? 0.3 : 0) + Math.random() }))
         .sort((a, b) => a.score - b.score).map(item => item.ex);
       if (type === "Full Body") {
@@ -63,16 +67,38 @@
       name: type === "Personalizado" ? "Tu sesión, tus reglas" : type + " · A tu ritmo",
       goal: type === "Cardio" ? "Mejorar la resistencia cardiovascular" : profile.goal,
       muscles, secondary: [...new Set(candidates.flatMap(ex => ex.secondary || []))].filter(m => !muscles.includes(m)),
-      exercises: candidates.map(ex => ({ name: ex.name, muscle: ex.muscle, sets: ex.sets, reps: ex.reps, rest: ex.rest })),
+      exercises: candidates.map(ex => ({ name: ex.name, muscle: ex.muscle, sets: ex.sets, reps: ex.reps, rest: ex.rest,
+        ...(ex.calisthenics ? { calisthenics: true, unit: ex.unit || "repeticiones" } : {}) })),
       status: "en curso", duration: "", notes: ""
     };
   }
   function loadText(row) {
     if (!row) return "Sin registro";
     if (row.weight === "" || row.weight == null || String(row.weight).trim() === "") return "Sin registro";
+    if (calisNotes(row.notes).calisthenics) {
+      const value = row.weightDisplay || String(row.weight);
+      return Number(row.weight) === 0 ? "Sin lastre" : value + (/kg/i.test(value) ? "" : " kg") + " de lastre";
+    }
     const value = row.weightDisplay || String(row.weight);
     const label = /kg/i.test(value) ? value : value + " kg";
     return /\bpor lado\b/i.test(row.notes || "") && !/\bpor lado\b/i.test(label) ? label + " por lado" : label;
+  }
+  function calisNotes(notes) {
+    const text = String(notes || "");
+    const match = /^\[CALISTENIA_V1\] ([^\n]*)\n/.exec(text);
+    if (match) {
+      try {
+        const meta = JSON.parse(match[1]);
+        if (meta && (meta.unit === "segundos" || meta.unit === "repeticiones") && typeof meta.assistance === "string")
+          return { calisthenics: true, unit: meta.unit, assistance: meta.assistance, notes: text.slice(match[0].length) };
+      } catch (error) {
+        if (!(error instanceof SyntaxError)) throw error;
+      }
+    }
+    return { calisthenics: false, notes: text };
+  }
+  function calisNotesText(unit, assistance, notes) {
+    return "[CALISTENIA_V1] " + JSON.stringify({ unit, assistance }) + "\n" + notes;
   }
   function formatWorkout(session, history) {
     const loads = latestLoads(history);
@@ -82,5 +108,5 @@
         return (index + 1) + ". " + ex.name + " " + ex.sets + "x" + ex.reps + (row ? " (" + loadText(row) + ")" : "");
       }).join("\n");
   }
-  window.FofisanoLogic = { normalize, isAllowed, latestLoads, historyAfter, lastHistoryRow, generate, loadText, formatWorkout };
+  window.FofisanoLogic = { normalize, isAllowed, latestLoads, historyAfter, lastHistoryRow, generate, loadText, calisNotes, calisNotesText, formatWorkout };
 }());

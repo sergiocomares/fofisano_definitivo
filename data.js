@@ -25,11 +25,38 @@
     ["Hip thrust en máquina","Glúteos","máquina",false,"Tren inferior|Full Body","Isquiotibiales",3,"8-12",90,15],
     ["Elevación de gemelos en máquina","Gemelos","máquina",false,"Tren inferior|Full Body","",3,"12-15",60,40],
     ["Máquina de abdominales","Abdominales","máquina",false,"Tren inferior|Full Body","",3,"10-15",60,50],
-    ["Plancha","Abdominales","peso corporal",false,"Tren inferior|Full Body","",3,"30-45 s",60,50],
+    ["Plancha","Abdominales","peso corporal",false,"Tren inferior|Full Body|Calistenia","",3,"30-45 s",60,50],
     ["Cinta de correr","Cardio","cinta",false,"Cardio","Piernas",1,"20 min",0,10],
     ["Bicicleta estática","Cardio","bicicleta",false,"Cardio","Piernas",1,"20 min",0,20]
   ];
   const exercises = rows.map(([name, muscle, equipment, restricted, types, secondary, sets, reps, rest, order]) =>
     ({ name, muscle, equipment, restricted, types: types.split("|"), secondary: secondary ? secondary.split("|") : [], sets, reps, rest, order }));
+  Object.assign(exercises.find(ex => ex.name === "Plancha"), {
+    calisthenics: true, unit: "segundos", alternatives: "Apoyando las rodillas o reduciendo el tiempo."
+  });
+  const calisthenics = [
+    ["Flexiones clásicas", "Pecho", "peso corporal", false, "Tríceps|Hombros", "8-15", 10, "Flexiones inclinadas o apoyando las rodillas."],
+    ["Flexiones diamante", "Tríceps", "peso corporal", false, "Pecho|Hombros", "6-12", 12, "Flexiones clásicas o inclinadas."],
+    ["Flexiones inclinadas", "Pecho", "apoyo elevado", false, "Tríceps|Hombros", "8-15", 11, "Varía la altura de un apoyo estable."],
+    ["Fondos en paralelas", "Tríceps", "paralelas", false, "Pecho|Hombros", "6-12", 13, "Reduce el rango o usa asistencia si resulta tolerable."],
+    ["Pike push-ups", "Hombros", "peso corporal", false, "Tríceps", "6-12", 14, "Flexiona las rodillas o eleva las manos sobre un apoyo estable."],
+    ["Dominadas pronas", "Espalda", "barra de dominadas", true, "Bíceps", "5-10", 15, ""],
+    ["Dominadas supinas", "Espalda", "barra de dominadas", true, "Bíceps", "5-10", 16, ""],
+    ["Remo invertido", "Espalda", "barra de dominadas", true, "Bíceps", "8-12", 17, ""],
+    ["Dominadas asistidas", "Espalda", "barra de dominadas", true, "Bíceps", "5-10", 18, ""],
+    ["Sentadillas con peso corporal", "Cuádriceps", "peso corporal", false, "Glúteos", "10-20", 20, "Usa un apoyo estable o reduce la profundidad."],
+    ["Zancadas", "Cuádriceps", "peso corporal", false, "Glúteos", "8-12 por pierna", 21, "Usa un apoyo estable o reduce el recorrido."],
+    ["Sentadilla búlgara", "Cuádriceps", "apoyo elevado", false, "Glúteos", "8-12 por pierna", 22, "Zancadas o sentadillas con peso corporal."],
+    ["Puente de glúteos", "Glúteos", "peso corporal", false, "Isquiotibiales", "10-20", 23, "Ajusta el recorrido; a una pierna aumenta la dificultad."],
+    ["Elevaciones de gemelos", "Gemelos", "peso corporal", false, "", "12-20", 24, "Usa un apoyo estable; a una pierna aumenta la dificultad."],
+    ["Plancha lateral", "Abdominales", "peso corporal", false, "", "20-40 s", 51, "Apoya las rodillas o reduce el tiempo.", "segundos"],
+    ["Elevaciones de rodillas", "Abdominales", "peso corporal", false, "", "8-15", 52, "Hazlas desde el suelo y reduce el recorrido si resulta necesario."],
+    ["Elevaciones de piernas", "Abdominales", "peso corporal", false, "", "8-15", 53, "Flexiona las rodillas o reduce el recorrido."],
+    ["Dead bug", "Abdominales", "peso corporal", false, "", "8-12 por lado", 54, "Reduce el recorrido o mueve solo las piernas."]
+  ];
+  calisthenics.forEach(([name, muscle, equipment, restricted, secondary, reps, order, alternatives, unit]) => {
+    exercises.push({ name, muscle, equipment, restricted, types: ["Calistenia"], secondary: secondary ? secondary.split("|") : [],
+      sets: 3, reps, rest: 60, order, calisthenics: true, unit: unit || "repeticiones", alternatives });
+  });
   window.FofisanoData = { profile, exercises };
 }());

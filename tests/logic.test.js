@@ -4,6 +4,7 @@ const fs = require("node:fs");
 const vm = require("node:vm");
 const context = { window: {}, crypto: { randomUUID: () => "test-id" }, Math, Date };
 vm.runInNewContext(fs.readFileSync("logic.js", "utf8"), context);
+vm.runInNewContext(fs.readFileSync("data.js", "utf8"), context);
 const logic = context.window.FofisanoLogic;
 
 const profile = { goal: "Progresar", equipment: ["máquina"], restricted: ["Jalón amplio"] };
@@ -79,4 +80,29 @@ test("el corte por fila oculta registros antiguos incluso sin fecha y admite nue
 test("ocultar el historial no elimina las restricciones por dolor al generar", () => {
   const painful = [{ exercise: "Press", pain: true }];
   assert.throws(() => logic.generate("Personalizado", exercises, profile, [], [], ["Press"], painful), /sin restricciones/);
+});
+test("calistenia usa el material elegido, permite selección propia y excluye tirones y dolor", () => {
+  const catalog = context.window.FofisanoData.exercises;
+  const outdoor = { ...profile, equipment: ["peso corporal"], restricted: [] };
+  const selected = ["Flexiones clásicas", "Plancha"];
+  const session = logic.generate("Calistenia", catalog, outdoor, [], [], selected);
+  assert.deepEqual(Array.from(session.exercises, ex => ex.name).sort(), selected.slice().sort());
+  assert.equal(session.exercises.find(ex => ex.name === "Plancha").unit, "segundos");
+  assert.throws(() => logic.generate("Calistenia", catalog, outdoor, [], [], ["Fondos en paralelas"]), /no está disponible/);
+  const park = { ...outdoor, equipment: ["peso corporal", "paralelas", "barra de dominadas"] };
+  assert.equal(logic.generate("Calistenia", catalog, park, [], [], ["Fondos en paralelas"]).exercises[0].name, "Fondos en paralelas");
+  for (const name of ["Dominadas pronas", "Dominadas supinas", "Dominadas asistidas", "Remo invertido"]) {
+    assert.throws(() => logic.generate("Calistenia", catalog, park, [], [], [name]), /restringido/);
+  }
+  assert.throws(() => logic.generate("Calistenia", catalog, park, [], [], ["Flexiones clásicas"], [{ exercise: "Flexiones clásicas", pain: true }]), /restringido/);
+});
+test("calistenia conserva unidad, asistencia y observaciones sin interpretar notas históricas", () => {
+  const notes = logic.calisNotesText("segundos", "banda media", "Controlado");
+  const details = logic.calisNotes(notes);
+  assert.equal(details.unit, "segundos");
+  assert.equal(details.assistance, "banda media");
+  assert.equal(details.notes, "Controlado");
+  assert.equal(logic.loadText({ weight: 0, notes }), "Sin lastre");
+  assert.equal(logic.loadText({ weight: 5, notes }), "5 kg de lastre");
+  assert.equal(logic.calisNotes("Nota histórica").notes, "Nota histórica");
 });

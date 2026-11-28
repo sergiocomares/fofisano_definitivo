@@ -18,12 +18,13 @@ function fixture(store = new Map(), rows = [oldRow]) {
   function element(selector) {
     if (!elements.has(selector)) elements.set(selector, {
       value: "", innerHTML: "", textContent: "", hidden: false, disabled: false, elements: {},
-      handlers: {}, addEventListener(type, handler) { this.handlers[type] = handler; },
+      handlers: {}, checkedItems: [], querySelectorAll() { return this.checkedItems; },
+      addEventListener(type, handler) { this.handlers[type] = handler; },
       setAttribute() {}, removeAttribute() {}
     });
     return elements.get(selector);
   }
-  const document = { querySelector: element, addEventListener() {} };
+  const document = { querySelector: element, addEventListener() {}, body: { classList: { remove() {} } } };
   let writeFails = false;
   const localStorage = {
     getItem: key => store.has(key) ? store.get(key) : null,
@@ -55,7 +56,8 @@ function fixture(store = new Map(), rows = [oldRow]) {
       }
     }
   };
-  const context = { window, document, localStorage, structuredClone, crypto: { randomUUID: () => "22222222-2222-4222-8222-222222222222" }, setInterval, clearInterval };
+  let uuid = 0;
+  const context = { window, document, localStorage, structuredClone, crypto: { randomUUID: () => "22222222-2222-4222-8222-" + String(++uuid).padStart(12, "0") }, setInterval, clearInterval };
   vm.createContext(context);
   vm.runInContext(fs.readFileSync("data.js", "utf8"), context);
   vm.runInContext(fs.readFileSync("logic.js", "utf8"), context);
@@ -289,6 +291,77 @@ test("un fallo de red muestra el error junto a la serie y permite reintentar", a
   await app.flush();
   assert.equal(rows.length, 1);
   assert.match(app.element("#exercise-view").innerHTML, /Serie guardada en Google Sheets/);
+});
+
+test("calistenia permite elegir material y ejercicios sin habilitar tirones restringidos", async () => {
+  const store = fixture().store;
+  const local = JSON.parse(store.get("fofisano-local-v2"));
+  local.profile.equipment = ["máquina"];
+  local.sessions = [];
+  store.set("fofisano-local-v2", JSON.stringify(local));
+  const app = fixture(store, []);
+  await app.connect();
+  const button = { dataset: { type: "Calistenia" }, disabled: false };
+  app.fire("#training-types", "click", { target: { closest: () => button } });
+  await app.flush();
+  assert.match(app.element("#calisthenics-list").innerHTML, /Flexiones clásicas/);
+  assert.doesNotMatch(app.element("#calisthenics-list").innerHTML, /Fondos en paralelas|Dominadas|Remo invertido/);
+  app.element("#calisthenics-equipment").checkedItems = [{ value: "paralelas" }, { value: "barra de dominadas" }];
+  app.fire("#calisthenics-equipment", "change");
+  assert.match(app.element("#calisthenics-list").innerHTML, /Fondos en paralelas/);
+  assert.doesNotMatch(app.element("#calisthenics-list").innerHTML, /Dominadas|Remo invertido/);
+  app.element("#calisthenics-list").checkedItems = [{ value: "Fondos en paralelas" }];
+  app.fire("#calisthenics-form", "submit");
+  await app.flush();
+  const saved = JSON.parse(store.get("fofisano-local-v2"));
+  assert.equal(saved.session.type, "Calistenia");
+  assert.deepEqual(saved.session.exercises.map(ex => ex.name), ["Fondos en paralelas"]);
+  assert.match(app.element("#exercise-view").innerHTML, /Lastre adicional/);
+  assert.doesNotMatch(app.element("#exercise-view").innerHTML, /Ejercicio restringido/);
+});
+
+test("guarda segundos, repeticiones, lastre y asistencia y recupera la serie anterior", async () => {
+  const store = fixture().store;
+  const local = JSON.parse(store.get("fofisano-local-v2"));
+  const active = { ...oldSession, type: "Calistenia", status: "en curso", calisEquipment: ["peso corporal"], exercises: [
+    { name: "Plancha", muscle: "Abdominales", sets: 3, reps: "30-45 s", rest: 60, calisthenics: true, unit: "segundos" },
+    { name: "Flexiones clásicas", muscle: "Pecho", sets: 3, reps: "8-15", rest: 60, calisthenics: true, unit: "repeticiones" }
+  ] };
+  local.sessions = [active];
+  local.session = active;
+  store.set("fofisano-local-v2", JSON.stringify(local));
+  const rows = [];
+  const app = fixture(store, rows);
+  app.allowSaves(true);
+  await app.connect();
+  await app.click("#resume");
+  assert.equal(app.element("#timer-seconds").value, 60);
+  assert.match(app.element("#exercise-view").innerHTML, /Segundos/);
+  function form(number, reps, weight, assistance, notes = "") {
+    return { matches: () => true, dataset: { number: String(number) }, elements: {
+      reps: { value: reps }, weight: { value: weight }, assistance: { value: assistance },
+      notes: { value: notes }, pain: { checked: false }
+    } };
+  }
+  app.fire("#exercise-view", "submit", { target: form(1, "45", "", "banda media", "Controlado"), submitter: { disabled: false } });
+  await app.flush();
+  assert.equal(rows[0].weight, 0);
+  assert.equal(rows[0].reps, 45);
+  assert.match(rows[0].notes, /"unit":"segundos"/);
+  assert.match(rows[0].notes, /"assistance":"banda media"/);
+  app.fire("#exercise-view", "click", { target: { closest: () => ({ dataset: { series: "2" } }) } });
+  assert.match(app.element("#exercise-view").innerHTML, /Serie anterior: 45 segundos/);
+  await app.click("#next");
+  assert.match(app.element("#exercise-view").innerHTML, /Repeticiones/);
+  app.fire("#exercise-view", "submit", { target: form(1, "12", "5", ""), submitter: { disabled: false } });
+  await app.flush();
+  assert.equal(rows[1].weight, 5);
+  assert.equal(rows[1].reps, 12);
+  await app.click("#history-nav");
+  assert.match(app.element("#history-content").innerHTML, /45 segundos/);
+  assert.match(app.element("#history-content").innerHTML, /Asistencia: banda media/);
+  assert.match(app.element("#history-content").innerHTML, /5 kg de lastre/);
+  assert.doesNotMatch(app.element("#history-content").innerHTML, /CALISTENIA_V1/);
 });
 
 test("el récord usa solo series completas y no interpreta cargas por lado", async () => {

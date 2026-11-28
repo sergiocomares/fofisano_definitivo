@@ -28,6 +28,7 @@
     <symbol id="i-lower" viewBox="0 0 24 24"><path d="m8 3-1 7 3 4-2 7m8-18 1 7-3 4 2 7M7 10h10"/></symbol>
     <symbol id="i-cardio" viewBox="0 0 24 24"><path d="M3 12h4l2-5 4 10 2-5h6"/><path d="M20 5a5 5 0 0 0-8-1 5 5 0 0 0-8 1"/></symbol>
     <symbol id="i-custom" viewBox="0 0 24 24"><path d="M4 7h16M4 17h16M8 4v6m8 4v6"/></symbol>
+    <symbol id="i-calisthenics" viewBox="0 0 24 24"><path d="M3 21V5h18v16M3 8h18M8 8v4m8-4v4"/><circle cx="12" cy="13" r="2"/><path d="m8 12 2.5 3m5.5-3-2.5 3M12 15v4m0 0-3 2m3-2 3 2"/></symbol>
   </svg>
   <header class="topbar">
     <div><p class="eyebrow">MI ENTRENAMIENTO. MI PROGRESO.</p><h1>FOFISANO <span>DEFINITIVO</span></h1></div>
@@ -66,8 +67,24 @@
         <button data-type="Tren inferior"><span class="type-icon"><svg class="icon"><use href="#i-lower"></use></svg></span><span class="type-copy"><strong>Tren inferior</strong><small>Piernas y glúteos</small></span><b>↗</b></button>
         <button data-type="Full Body"><span class="type-icon"><svg class="icon"><use href="#i-train"></use></svg></span><span class="type-copy"><strong>Full Body</strong><small>Todo el cuerpo</small></span><b>↗</b></button>
         <button data-type="Cardio"><span class="type-icon"><svg class="icon"><use href="#i-cardio"></use></svg></span><span class="type-copy"><strong>Cardio</strong><small>Muévete a tu ritmo</small></span><b>↗</b></button>
+        <button data-type="Calistenia" class="calisthenics-type"><span class="type-icon"><svg class="icon"><use href="#i-calisthenics"></use></svg></span><span class="type-copy"><strong>Calistenia</strong><small>Entrena con tu propio peso al aire libre</small></span><b>↗</b></button>
         <button data-type="Personalizado"><span class="type-icon"><svg class="icon"><use href="#i-custom"></use></svg></span><span class="type-copy"><strong>Personalizado</strong><small>Elige tus ejercicios</small></span><b>↗</b></button>
       </div>
+    </section>
+    <section id="calisthenics" hidden>
+      <button class="back" data-training type="button">← Entrenamientos</button>
+      <p class="eyebrow">AL AIRE LIBRE</p><h2>Calistenia</h2>
+      <form id="calisthenics-form">
+        <div class="card"><h3>Material disponible hoy</h3><p class="muted">El suelo se incluye siempre. Marca solo lo que hay en tu parque.</p>
+          <div class="check-list" id="calisthenics-equipment">
+            <label><input type="checkbox" name="equipment" value="barra de dominadas"> Barra de dominadas</label>
+            <label><input type="checkbox" name="equipment" value="paralelas"> Paralelas</label>
+            <label><input type="checkbox" name="equipment" value="apoyo elevado"> Apoyo elevado y estable</label>
+          </div>
+        </div>
+        <div class="card"><h3>Elige tus ejercicios</h3><p class="muted">Selecciona los que quieras o deja la lista vacía para generar una sesión. Los tirones permanecen excluidos por precaución.</p><div id="calisthenics-list" class="check-list"></div></div>
+        <button type="submit" class="wide">Crear sesión de calistenia</button>
+      </form>
     </section>
     <section id="custom" hidden>
       <button class="back" data-home type="button">← Inicio</button><h2>Entrenamiento personalizado</h2>

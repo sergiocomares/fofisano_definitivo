@@ -108,3 +108,17 @@ test("rechaza datos incompletos, pestaña ausente o cabeceras inesperadas sin es
   backend.setSheet(null);
   assert.equal(backend.call("getHistory").ok, false);
 });
+test("guarda calistenia y segundos sin cambiar columnas ni registros anteriores", () => {
+  const backend = createBackend();
+  const before = JSON.stringify(backend.cells);
+  const notes = '[CALISTENIA_V1] {"unit":"segundos","assistance":"banda media"}\nControlado';
+  const calis = { ...set, exercise: "Plancha", weight: 0, reps: 45, notes };
+  const result = backend.call("saveSet", { set: calis });
+  assert.equal(result.ok, true);
+  assert.equal(result.data.notes, notes);
+  assert.equal(JSON.stringify(backend.cells.slice(0, 6)), before);
+  assert.deepEqual(Array.from(backend.cells[6].slice(0, 5)), [calis.date, "Plancha", 2, 0, 45]);
+  assert.equal(backend.cells[6].length, 6);
+  assert.equal(backend.call("saveSet", { set: calis }).ok, true);
+  assert.equal(backend.cells.length, 7);
+});
