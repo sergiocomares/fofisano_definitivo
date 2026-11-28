@@ -144,3 +144,4 @@ body.typing .set-form button[type=submit] { bottom: 10px; }
   .bottom-nav button { min-height: 48px; }
 }
 @media (min-width: 560px) { body { background: #0c110d; } main, .topbar { background: var(--bg); } main { min-height: calc(100vh - 70px); } }
+body.viewport-adjusted main { min-height: 0; }

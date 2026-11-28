@@ -21,6 +21,7 @@ Aplicación estática para entrenar y consultar el historial existente de Google
 - En Android, abre la URL HTTPS en Chrome y utiliza **Instalar aplicación** o **Añadir a pantalla de inicio**. En iPhone, abre la URL en Safari y elige **Compartir → Añadir a pantalla de inicio**. La disponibilidad de pantalla completa depende del navegador y del sistema.
 - El service worker guarda únicamente recursos estáticos de la interfaz. No almacena `config.js`, respuestas de la API ni la clave. Tras la primera visita, parte de la interfaz puede abrirse sin conexión, pero para conectar y guardar series se necesita internet y una respuesta real del backend. Los borradores locales no se envían automáticamente.
 - Si tras actualizar Pages aún ves la versión anterior, cierra las pestañas de la aplicación y vuelve a abrirla para que se active el nuevo service worker. En desarrollo local usa un servidor HTTP en `localhost`; abrir directamente `index.html` no permite instalar la PWA.
+- La PWA ajusta el tamaño automáticamente si el teléfono informa de un viewport de escritorio más ancho que su ventana. Si sigue viéndose reducida, desactiva «Sitio para ordenadores» en Chrome, cierra y vuelve a abrir la aplicación; si es necesario, vuelve a instalarla.
 
 ## Qué se guarda y dónde
 

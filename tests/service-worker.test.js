@@ -64,3 +64,40 @@ test("manifest instalable incluye iconos PNG con las dimensiones declaradas", ()
     assert.equal(bytes.readUInt32BE(20), size);
   }
 });
+
+test("la PWA solo compensa un viewport de escritorio en un teléfono táctil instalado", () => {
+  const listeners = {};
+  const classes = new Set();
+  const body = { style: {}, classList: { toggle(name, enabled) { if (enabled) classes.add(name); else classes.delete(name); } } };
+  let installed = true;
+  let touch = true;
+  const window = {
+    innerWidth: 980, outerWidth: 393, screen: { width: 393, height: 873 },
+    CSS: { supports: () => true }, isSecureContext: false,
+    matchMedia: query => ({ matches: query === "(pointer: coarse)" ? touch : installed && query === "(display-mode: standalone)" }),
+    addEventListener: (event, handler) => { listeners[event] = handler; }
+  };
+  vm.runInNewContext(fs.readFileSync("pwa.js", "utf8"), { window, document: { body }, navigator: {} });
+  assert.equal(Number(body.style.zoom), 980 / 393);
+  assert.equal(classes.has("viewport-adjusted"), true);
+  window.innerWidth = 393;
+  listeners.resize();
+  assert.equal(body.style.zoom, "");
+  assert.equal(classes.has("viewport-adjusted"), false);
+  window.outerWidth = 873;
+  window.innerWidth = 980;
+  listeners.resize();
+  assert.equal(Number(body.style.zoom), 980 / 873);
+  installed = false;
+  listeners.resize();
+  assert.equal(body.style.zoom, "");
+  installed = true;
+  touch = false;
+  listeners.resize();
+  assert.equal(body.style.zoom, "");
+  touch = true;
+  window.screen.width = 768;
+  window.screen.height = 1024;
+  listeners.resize();
+  assert.equal(body.style.zoom, "");
+});

@@ -376,7 +376,8 @@
   });
   if (typeof window.addEventListener === "function") window.addEventListener("offline", () => connectionState(false));
   document.addEventListener("focusin", event => {
-    if (!event.target.matches("input:not([type=checkbox]), textarea") || !window.matchMedia("(max-width: 700px), (max-height: 500px)").matches) return;
+    if (!event.target.matches("input:not([type=checkbox]), textarea") ||
+        !(document.body.classList.contains("viewport-adjusted") || window.matchMedia("(max-width: 700px), (max-height: 500px)").matches)) return;
     document.body.classList.add("typing");
     const field = event.target;
     setTimeout(() => { if (document.activeElement === field) field.scrollIntoView({ block: "center" }); }, 300);
