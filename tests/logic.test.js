@@ -106,3 +106,32 @@ test("calistenia conserva unidad, asistencia y observaciones sin interpretar not
   assert.equal(logic.loadText({ weight: 5, notes }), "5 kg de lastre");
   assert.equal(logic.calisNotes("Nota histórica").notes, "Nota histórica");
 });
+test("el generador de calistenia equilibra grupos disponibles y respeta los tamaños sin repetir", () => {
+  const catalog = context.window.FofisanoData.exercises;
+  const park = { ...profile, equipment: ["peso corporal"], restricted: [] };
+  for (const size of [4, 6, 8]) {
+    const session = logic.generate("Calistenia", catalog, park, [], [], [], [], size);
+    assert.equal(session.exercises.length, size);
+    assert.equal(new Set(session.exercises.map(ex => ex.name)).size, size);
+    assert.deepEqual(new Set(session.exercises.map(ex => ex.group)), new Set(["Empuje", "Piernas", "Core"]));
+    assert.ok(session.exercises.every(ex => !/dominadas|remo/i.test(ex.name)));
+    const counts = Array.from(session.exercises.reduce((map, ex) => map.set(ex.group, (map.get(ex.group) || 0) + 1), new Map()).values());
+    assert.ok(Math.max(...counts) - Math.min(...counts) <= 1);
+  }
+  assert.throws(() => logic.generate("Calistenia", catalog, { ...park, restricted: catalog.map(ex => ex.name) }, [], [], [], [], 4), /Solo hay 0/);
+});
+test("dos sesiones consecutivas difieren si hay alternativas y los descartes no reaparecen", () => {
+  const catalog = context.window.FofisanoData.exercises;
+  const park = { ...profile, equipment: ["peso corporal"], restricted: [] };
+  const first = logic.generate("Calistenia", catalog, park, [], [], [], [], 6);
+  for (let i = 0; i < 20; i++) {
+    const next = logic.generate("Calistenia", catalog, park, [first], [], [], [], 6);
+    assert.notDeepEqual(Array.from(next.exercises, ex => ex.name).sort(), Array.from(first.exercises, ex => ex.name).sort());
+  }
+  const discarded = "Flexiones clásicas";
+  const session = { exercises: first.exercises, discardedExercises: [discarded] };
+  const options = logic.calisReplacementOptions(session, catalog, park, [{ exercise: "Plancha lateral", pain: true }]);
+  assert.ok(options.every(ex => ex.name !== discarded && ex.name !== "Plancha lateral"));
+  assert.ok(options.every(ex => !first.exercises.some(used => used.name === ex.name)));
+  assert.ok(options.every(ex => !ex.restricted));
+});

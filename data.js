@@ -32,8 +32,10 @@
   const exercises = rows.map(([name, muscle, equipment, restricted, types, secondary, sets, reps, rest, order]) =>
     ({ name, muscle, equipment, restricted, types: types.split("|"), secondary: secondary ? secondary.split("|") : [], sets, reps, rest, order }));
   Object.assign(exercises.find(ex => ex.name === "Plancha"), {
-    calisthenics: true, unit: "segundos", alternatives: "Apoyando las rodillas o reduciendo el tiempo."
+    calisthenics: true, unit: "segundos", group: "Core", alternatives: "Apoyando las rodillas o reduciendo el tiempo."
   });
+  const calisGroups = { Pecho: "Empuje", Tríceps: "Empuje", Hombros: "Empuje", Espalda: "Tirón",
+    Cuádriceps: "Piernas", Glúteos: "Piernas", Gemelos: "Piernas", Abdominales: "Core" };
   const calisthenics = [
     ["Flexiones clásicas", "Pecho", "peso corporal", false, "Tríceps|Hombros", "8-15", 10, "Flexiones inclinadas o apoyando las rodillas."],
     ["Flexiones diamante", "Tríceps", "peso corporal", false, "Pecho|Hombros", "6-12", 12, "Flexiones clásicas o inclinadas."],
@@ -56,7 +58,7 @@
   ];
   calisthenics.forEach(([name, muscle, equipment, restricted, secondary, reps, order, alternatives, unit]) => {
     exercises.push({ name, muscle, equipment, restricted, types: ["Calistenia"], secondary: secondary ? secondary.split("|") : [],
-      sets: 3, reps, rest: 60, order, calisthenics: true, unit: unit || "repeticiones", alternatives });
+      sets: 3, reps, rest: 60, order, calisthenics: true, unit: unit || "repeticiones", group: calisGroups[muscle], alternatives });
   });
   window.FofisanoData = { profile, exercises };
 }());

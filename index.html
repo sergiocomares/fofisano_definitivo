@@ -82,8 +82,15 @@
             <label><input type="checkbox" name="equipment" value="apoyo elevado"> Apoyo elevado y estable</label>
           </div>
         </div>
-        <div class="card"><h3>Elige tus ejercicios</h3><p class="muted">Selecciona los que quieras o deja la lista vacía para generar una sesión. Los tirones permanecen excluidos por precaución.</p><div id="calisthenics-list" class="check-list"></div></div>
-        <button type="submit" class="wide">Crear sesión de calistenia</button>
+        <fieldset class="card calis-size"><legend>Duración del entrenamiento</legend>
+          <label><input type="radio" name="calis-size" value="4"> Corto · 4 ejercicios</label>
+          <label><input type="radio" name="calis-size" value="6" checked> Normal · 6 ejercicios</label>
+          <label><input type="radio" name="calis-size" value="8"> Completo · 8 ejercicios</label>
+        </fieldset>
+        <p class="safety">Los tirones restringidos permanecen excluidos. Ninguna alternativa se considera segura automáticamente.</p>
+        <button id="generate-calisthenics" type="button" class="wide">GENERAR ENTRENAMIENTO</button>
+        <p id="calisthenics-feedback" class="form-error" role="status" aria-live="polite"></p>
+        <div class="card manual-calis"><h3>O elige tus ejercicios</h3><p class="muted">La selección manual no utiliza el tamaño elegido arriba.</p><div id="calisthenics-list" class="check-list"></div><button type="submit" class="secondary wide">Crear sesión con la selección</button></div>
       </form>
     </section>
     <section id="custom" hidden>

@@ -320,6 +320,140 @@ test("calistenia permite elegir material y ejercicios sin habilitar tirones rest
   assert.doesNotMatch(app.element("#exercise-view").innerHTML, /Ejercicio restringido/);
 });
 
+test("el botón genera sesiones aleatorias con el tamaño elegido", async () => {
+  for (const size of [4, 6, 8]) {
+    const store = fixture().store;
+    const local = JSON.parse(store.get("fofisano-local-v2"));
+    local.sessions = [];
+    store.set("fofisano-local-v2", JSON.stringify(local));
+    const app = fixture(store, []);
+    await app.connect();
+    app.element('input[name="calis-size"]:checked').value = String(size);
+    await app.click("#generate-calisthenics");
+    const session = JSON.parse(store.get("fofisano-local-v2")).session;
+    assert.equal(session.exercises.length, size);
+    assert.equal(new Set(session.exercises.map(ex => ex.name)).size, size);
+    assert.ok(session.exercises.every(ex => !/dominadas|remo/i.test(ex.name)));
+    assert.match(app.element("#exercise-view").innerHTML, /SIGUIENTE EJERCICIO/);
+    assert.match(app.element("#exercise-view").innerHTML, /No puedo realizarlo/);
+  }
+});
+
+test("informa junto al generador si faltan ejercicios y evita crear sesiones duplicadas", async () => {
+  const store = fixture().store;
+  const local = JSON.parse(store.get("fofisano-local-v2"));
+  local.sessions = [];
+  local.profile.restricted = ["Plancha", "Plancha lateral", "Dead bug", "Flexiones clásicas", "Flexiones diamante", "Pike push-ups"];
+  store.set("fofisano-local-v2", JSON.stringify(local));
+  const app = fixture(store, []);
+  await app.connect();
+  app.element('input[name="calis-size"]:checked').value = "8";
+  await app.click("#generate-calisthenics");
+  assert.match(app.element("#calisthenics-feedback").textContent, /Solo hay .* ejercicios disponibles/);
+  assert.equal(JSON.parse(store.get("fofisano-local-v2")).session, null);
+  app.element('input[name="calis-size"]:checked').value = "4";
+  app.fire("#generate-calisthenics", "click");
+  app.fire("#generate-calisthenics", "click");
+  await app.flush();
+  assert.equal(JSON.parse(store.get("fofisano-local-v2")).sessions.length, 1);
+});
+
+test("sustituye sin repetir, permite elegir otro grupo y conserva descartes al recargar", async () => {
+  const store = fixture().store;
+  const local = JSON.parse(store.get("fofisano-local-v2"));
+  const active = { ...oldSession, type: "Calistenia", status: "en curso", calisEquipment: ["peso corporal", "apoyo elevado"], exercises: [
+    { name: "Flexiones clásicas", muscle: "Pecho", sets: 3, reps: "8-15", rest: 60, calisthenics: true, unit: "repeticiones" },
+    { name: "Plancha", muscle: "Abdominales", sets: 3, reps: "30-45 s", rest: 60, calisthenics: true, unit: "segundos" }
+  ] };
+  local.sessions = [active];
+  local.session = active;
+  store.set("fofisano-local-v2", JSON.stringify(local));
+  const rows = [];
+  const app = fixture(store, rows);
+  await app.connect();
+  await app.click("#resume");
+  function replace(targetApp, muscle) {
+    targetApp.fire("#exercise-view", "click", { target: { closest(selector) {
+      if (muscle && selector === "button[data-replacement-muscle]") return { dataset: { replacementMuscle: muscle } };
+      return !muscle && selector === "button[data-replace]" ? {} : null;
+    } } });
+  }
+  replace(app);
+  let saved = JSON.parse(store.get("fofisano-local-v2")).session;
+  assert.equal(saved.exercises[0].name, "Flexiones inclinadas");
+  assert.deepEqual(saved.discardedExercises, ["Flexiones clásicas"]);
+  const reloaded = fixture(store, rows);
+  await reloaded.connect();
+  await reloaded.click("#resume");
+  replace(reloaded);
+  assert.match(reloaded.element("#replacement-feedback").innerHTML, /Elige otro grupo/);
+  replace(reloaded, "Tríceps");
+  saved = JSON.parse(store.get("fofisano-local-v2")).session;
+  assert.equal(saved.exercises[0].name, "Flexiones diamante");
+  assert.deepEqual(saved.discardedExercises, ["Flexiones clásicas", "Flexiones inclinadas"]);
+  await reloaded.click("#history-nav");
+  assert.doesNotMatch(reloaded.element("#history-content").innerHTML, /Flexiones clásicas|Flexiones inclinadas/);
+  assert.equal(rows.length, 0);
+  assert.ok([...app.actions, ...reloaded.actions].every(action => action === "bootstrap"));
+});
+
+test("no descarta ejercicios con series guardadas o guardados sin confirmar", async () => {
+  const store = fixture().store;
+  const local = JSON.parse(store.get("fofisano-local-v2"));
+  const active = { ...oldSession, type: "Calistenia", status: "en curso", calisEquipment: ["peso corporal"], exercises: [
+    { name: "Flexiones clásicas", muscle: "Pecho", sets: 3, reps: "8-15", rest: 60, calisthenics: true, unit: "repeticiones" }
+  ] };
+  local.sessions = [active];
+  local.session = active;
+  store.set("fofisano-local-v2", JSON.stringify(local));
+  const rows = [{ ...oldRow, exercise: "Flexiones clásicas", sessionId: active.id, pain: false }];
+  const app = fixture(store, rows);
+  await app.connect();
+  await app.click("#resume");
+  const target = { closest: selector => selector === "button[data-replace]" ? {} : null };
+  app.fire("#exercise-view", "click", { target });
+  assert.match(app.element("#replacement-feedback").textContent, /serie guardada/);
+  assert.equal(JSON.parse(store.get("fofisano-local-v2")).session.exercises[0].name, "Flexiones clásicas");
+  const pendingLocal = JSON.parse(store.get("fofisano-local-v2"));
+  pendingLocal.drafts = { "Flexiones clásicas|1": { pending: { operationId: "pending" } } };
+  store.set("fofisano-local-v2", JSON.stringify(pendingLocal));
+  const pendingApp = fixture(store, []);
+  await pendingApp.connect();
+  await pendingApp.click("#resume");
+  pendingApp.fire("#exercise-view", "click", { target });
+  assert.match(pendingApp.element("#replacement-feedback").textContent, /guardado sin confirmar/);
+});
+
+test("informa si no hay alternativas y revierte el cambio si falla el almacenamiento", async () => {
+  const store = fixture().store;
+  const local = JSON.parse(store.get("fofisano-local-v2"));
+  const active = { ...oldSession, type: "Calistenia", status: "en curso", calisEquipment: ["peso corporal", "apoyo elevado"], exercises: [
+    { name: "Flexiones clásicas", muscle: "Pecho", sets: 3, reps: "8-15", rest: 60, calisthenics: true, unit: "repeticiones" }
+  ] };
+  local.sessions = [active];
+  local.session = active;
+  store.set("fofisano-local-v2", JSON.stringify(local));
+  const target = { closest: selector => selector === "button[data-replace]" ? {} : null };
+  const app = fixture(store, []);
+  await app.connect();
+  await app.click("#resume");
+  app.failStorage(true);
+  app.fire("#exercise-view", "click", { target });
+  assert.match(app.element("#replacement-feedback").textContent, /No se pudo guardar/);
+  assert.match(app.element("#exercise-view").innerHTML, /Flexiones clásicas/);
+  assert.equal(JSON.parse(store.get("fofisano-local-v2")).session.exercises[0].name, "Flexiones clásicas");
+
+  const restrictedLocal = JSON.parse(store.get("fofisano-local-v2"));
+  restrictedLocal.profile.restricted = ["Flexiones inclinadas", "Flexiones diamante", "Pike push-ups", "Sentadillas con peso corporal", "Zancadas", "Sentadilla búlgara", "Puente de glúteos", "Elevaciones de gemelos", "Plancha", "Plancha lateral", "Elevaciones de rodillas", "Elevaciones de piernas", "Dead bug"];
+  store.set("fofisano-local-v2", JSON.stringify(restrictedLocal));
+  const restricted = fixture(store, []);
+  await restricted.connect();
+  await restricted.click("#resume");
+  restricted.fire("#exercise-view", "click", { target });
+  assert.match(restricted.element("#replacement-feedback").textContent, /No quedan alternativas/);
+  assert.equal(JSON.parse(store.get("fofisano-local-v2")).session.exercises[0].name, "Flexiones clásicas");
+});
+
 test("guarda segundos, repeticiones, lastre y asistencia y recupera la serie anterior", async () => {
   const store = fixture().store;
   const local = JSON.parse(store.get("fofisano-local-v2"));

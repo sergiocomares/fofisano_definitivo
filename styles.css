@@ -19,7 +19,7 @@ button:hover { filter: brightness(1.06); }
 button:disabled { opacity: .46; cursor: not-allowed; }
 button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus-visible { outline: 3px solid var(--orange); outline-offset: 3px; }
 input, textarea { display: block; width: 100%; min-width: 0; min-height: 50px; margin-top: 7px; border: 1px solid #536554; border-radius: 12px; padding: 12px; color: var(--ink); background: #101813; font-size: 16px; }
-input[type=checkbox] { width: 24px; min-height: 24px; margin: 0; accent-color: var(--accent); }
+input[type=checkbox], input[type=radio] { width: 24px; min-height: 24px; margin: 0; accent-color: var(--accent); }
 label { display: block; font-size: .9rem; font-weight: 700; }
 small, .muted { color: var(--muted); font-weight: 400; }
 small { display: block; margin-top: 5px; line-height: 1.4; }
@@ -74,6 +74,12 @@ main { max-width: 560px; min-height: 80vh; margin: auto; padding: 4px 20px calc(
 .form-grid { display: grid; grid-template-columns: 1fr; gap: 15px; }
 .check-list label { display: flex; gap: 12px; align-items: center; min-height: 54px; padding: 12px 0; border-bottom: 1px solid var(--line); }
 .check-list { margin-bottom: 15px; }
+.calis-size label { display: flex; align-items: center; gap: 12px; min-height: 48px; }
+.calis-size legend { font-weight: 750; padding: 0 6px; }
+.manual-calis { margin-top: 20px; }
+.replacement-actions { display: grid; gap: 8px; margin: 14px 0; }
+.replacement-actions button { width: 100%; }
+.replacement-options button { margin: 6px 6px 0 0; }
 .workout-heading h2 { font-size: 1.45rem; }
 .workout-heading p { margin: 4px 0; }
 .exercise-card { padding: 18px; }
