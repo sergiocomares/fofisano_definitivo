@@ -3,6 +3,9 @@
   let key = "";
   function setKey(value) { key = value; }
   async function request(action, data = {}) {
+    if (!window.FOFISANO_CONFIG || typeof window.FOFISANO_CONFIG.backendUrl !== "string") {
+      throw new Error("No se pudo cargar config.js. Comprueba la conexión e inténtalo de nuevo.");
+    }
     const url = window.FOFISANO_CONFIG.backendUrl.trim();
     if (!/^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec$/.test(url)) {
       throw new Error("Configura una URL /exec válida de Apps Script en config.js.");

@@ -15,6 +15,13 @@ Aplicación estática para entrenar y consultar el historial existente de Google
 
 **La conexión real y CORS no se han verificado sin tu despliegue.** Si falla, revisa la URL `/exec`, la nueva versión desplegada, la autorización, las propiedades, la consola del navegador y las cabeceras de la hoja. La aplicación envía `POST` HTTPS con `Content-Type: text/plain`, sigue las redirecciones y exige JSON legible; no utiliza `no-cors`. Si el despliegue no proporciona respuestas CORS legibles, se necesitaría un intermediario HTTPS con CORS y autenticación o servir el frontend desde Apps Script. Una respuesta opaca no confirma ningún guardado.
 
+## Instalar y actualizar en el móvil
+
+- Publica los archivos nuevos y modificados en la rama configurada para GitHub Pages; no es necesario modificar ni volver a desplegar Apps Script para este rediseño. Espera a que termine el despliegue de Pages.
+- En Android, abre la URL HTTPS en Chrome y utiliza **Instalar aplicación** o **Añadir a pantalla de inicio**. En iPhone, abre la URL en Safari y elige **Compartir → Añadir a pantalla de inicio**. La disponibilidad de pantalla completa depende del navegador y del sistema.
+- El service worker guarda únicamente recursos estáticos de la interfaz. No almacena `config.js`, respuestas de la API ni la clave. Tras la primera visita, parte de la interfaz puede abrirse sin conexión, pero para conectar y guardar series se necesita internet y una respuesta real del backend. Los borradores locales no se envían automáticamente.
+- Si tras actualizar Pages aún ves la versión anterior, cierra las pestañas de la aplicación y vuelve a abrirla para que se active el nuevo service worker. En desarrollo local usa un servidor HTTP en `localhost`; abrir directamente `index.html` no permite instalar la PWA.
+
 ## Qué se guarda y dónde
 
 - **Google Sheets:** cada serie nueva se añade al final de `HISTORIAL`, exactamente en las columnas A–F. No se actualizan ni borran filas existentes. Las observaciones de una serie creada por la aplicación incluyen una línea con `Molestias: sí/no` y un identificador técnico `[FS1:…]`, utilizado para reconocer reintentos y relacionar correcciones. El texto introducido se conserva a continuación.
@@ -22,11 +29,23 @@ Aplicación estática para entrenar y consultar el historial existente de Google
 - **En este dispositivo:** perfil, material disponible, catálogo incluido en `data.js`, sesiones, observaciones de sesión y borradores. No se sincronizan entre dispositivos. Borrar los datos del navegador los elimina; las series confirmadas en Sheets permanecen. La aplicación intenta recuperar la sesión en curso tras cerrar la página. Los datos locales pueden incluir molestias, por lo que conviene usar un dispositivo de confianza.
 - **Sin conexión:** no se informa de un guardado exitoso sin respuesta válida. Un borrador y su identificador de operación se conservan localmente para poder reintentar sin añadir una fila duplicada. Si el usuario cambia el borrador después de un resultado incierto, debe consultar primero el historial: la petición anterior podría haberse guardado.
 
+## Gestión del historial
+
+En **Perfil → Gestión del historial**:
+
+- **Limpiar historial de la aplicación** oculta los registros y las cargas anteriores, reinicia las estadísticas y aparta las sesiones locales antiguas de las vistas y de la generación de entrenamientos. No borra filas de Sheets. La sesión en curso y sus borradores se conservan; al continuarla, sus series ya guardadas siguen disponibles para evitar duplicados.
+- **Reiniciar estadísticas** empieza un nuevo período para los contadores y la evolución, pero mantiene visibles los entrenamientos y las cargas históricas.
+- **Restaurar historial y estadísticas** quita los filtros y recupera las sesiones apartadas en este dispositivo. Las sesiones locales se mantienen en un archivo local para poder restaurarlas; no se sincronizan con otros dispositivos.
+
+Cada acción pide confirmación y consulta el historial en modo lectura para establecer el punto de corte; si falla la lectura o el almacenamiento local, no confirma el cambio. Los cortes se conservan al recargar y se aplican por número de fila, por lo que también ocultan registros antiguos sin fecha. Las nuevas filas añadidas después del corte aparecen normalmente. Esto supone que las filas existentes no se reordenen ni eliminen externamente. La gestión solo afecta a este navegador: borrar sus datos también elimina los filtros y el archivo local.
+
+Por seguridad, las molestias registradas se siguen teniendo en cuenta al excluir ejercicios, aunque su historial esté oculto. El perfil, el catálogo, la clave y la hoja no se borran ni modifican.
+
 ## Uso y datos históricos
 
 - Escoge tren superior, inferior, Full Body, cardio o personalizado. Antes de generar se consulta el historial. No se rellenan pesos automáticamente. La variedad considera los registros recientes y las sesiones conservadas en este dispositivo.
 - Se muestran las cargas realmente presentes en `HISTORIAL`. Los nombres `Prensa piernas`, `Extensión cuádriceps`, `Press hombro máquina` y `Pullover` se reconocen también con los nombres equivalentes del catálogo. No se insertan las referencias conocidas ni se inventan fechas, cargas, repeticiones o récords. Los rangos se muestran como texto; una nota `por lado` se conserva. Si la hoja no contiene esa precisión, la aplicación no la supone. Para la última carga se priorizan las fechas reconocibles; entre registros sin fecha se utiliza el orden de las filas, que no garantiza su orden cronológico.
-- Cada serie pide peso, repeticiones, observaciones opcionales y molestias. Para cardio, indica `0` kg y los minutos en el campo correspondiente; se guardan en la columna `REPETICIONES`. El botón **Copiar entrenamiento** incluye las cargas conocidas; el temporizador es opcional.
+- Cada ejercicio permite seleccionar una serie, introducir peso, repeticiones, observaciones opcionales y molestias, y guardarla individualmente. Pulsar de nuevo sin cambiar una serie ya guardada no crea una fila duplicada. Para cardio, indica `0` kg y los minutos en el campo correspondiente; se guardan en la columna `REPETICIONES`. El botón **Copiar entrenamiento** está en las opciones de la sesión. El temporizador es opcional y permite pausar, reiniciar y elegir 60, 90, 120 o 180 segundos, además de un tiempo personalizado.
 - Jalón amplio, pullover y remo permanecen excluidos por precaución, con independencia del perfil. También se restringe un ejercicio con molestias registradas mediante la aplicación o una observación histórica explícita `Dolor: sí` / `Molestias: sí`. Una corrección posterior de una serie creada por la aplicación puede modificar esa marca sin borrar la fila previa. No se consideran seguras automáticamente las alternativas ni los cambios de agarre; deja de realizar un movimiento doloroso y consulta a un profesional si persisten las molestias.
 
 ## API y seguridad

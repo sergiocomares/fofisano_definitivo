@@ -22,8 +22,14 @@
     }
     return result;
   }
-  function generate(type, exercises, profile, sessions, sets, selected) {
-    const allowed = exercises.filter(ex => isAllowed(ex, profile, sets));
+  function historyAfter(history, cutoff) {
+    return history.filter(row => row.row > cutoff);
+  }
+  function lastHistoryRow(history) {
+    return history.reduce((last, row) => Math.max(last, row.row), 1);
+  }
+  function generate(type, exercises, profile, sessions, sets, selected, safetySets = sets) {
+    const allowed = exercises.filter(ex => isAllowed(ex, profile, safetySets));
     let candidates = type === "Personalizado"
       ? allowed.filter(ex => (selected || []).includes(ex.name))
       : allowed.filter(ex => ex.types.includes(type));
@@ -76,5 +82,5 @@
         return (index + 1) + ". " + ex.name + " " + ex.sets + "x" + ex.reps + (row ? " (" + loadText(row) + ")" : "");
       }).join("\n");
   }
-  window.FofisanoLogic = { normalize, isAllowed, latestLoads, generate, loadText, formatWorkout };
+  window.FofisanoLogic = { normalize, isAllowed, latestLoads, historyAfter, lastHistoryRow, generate, loadText, formatWorkout };
 }());

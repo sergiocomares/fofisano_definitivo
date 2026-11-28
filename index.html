@@ -2,23 +2,40 @@
 <html lang="es">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#111715">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#101511">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Fofisano">
   <title>Fofisano Definitivo</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
   <link rel="stylesheet" href="styles.css">
   <script defer src="config.js"></script>
   <script defer src="data.js"></script>
   <script defer src="logic.js"></script>
   <script defer src="api.js"></script>
   <script defer src="app.js"></script>
+  <script defer src="pwa.js"></script>
 </head>
 <body>
+  <svg class="icon-sprite" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z"/></symbol>
+    <symbol id="i-train" viewBox="0 0 24 24"><path d="M6 8v8M3 9v6M18 8v8m3-7v6M6 12h12M8 6v12m8-12v12"/></symbol>
+    <symbol id="i-history" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5m4-1v5l3 2"/></symbol>
+    <symbol id="i-stats" viewBox="0 0 24 24"><path d="M4 20V10m6 10V4m6 16v-7m4 7H2"/></symbol>
+    <symbol id="i-profile" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></symbol>
+    <symbol id="i-lower" viewBox="0 0 24 24"><path d="m8 3-1 7 3 4-2 7m8-18 1 7-3 4 2 7M7 10h10"/></symbol>
+    <symbol id="i-cardio" viewBox="0 0 24 24"><path d="M3 12h4l2-5 4 10 2-5h6"/><path d="M20 5a5 5 0 0 0-8-1 5 5 0 0 0-8 1"/></symbol>
+    <symbol id="i-custom" viewBox="0 0 24 24"><path d="M4 7h16M4 17h16M8 4v6m8 4v6"/></symbol>
+  </svg>
   <header class="topbar">
-    <div><p class="eyebrow">ENTRENA A TU MANERA</p><h1>FOFISANO <span>DEFINITIVO</span></h1><p class="subtitle">Mi entrenamiento. Mi progreso.</p></div>
-    <button class="icon-button" id="profile-nav" type="button">Perfil</button>
+    <div><p class="eyebrow">MI ENTRENAMIENTO. MI PROGRESO.</p><h1>FOFISANO <span>DEFINITIVO</span></h1></div>
+    <button class="icon-button" id="profile-nav" type="button" aria-label="Abrir perfil"><svg class="icon"><use href="#i-profile"></use></svg></button>
   </header>
   <main>
     <div id="notice" role="status" aria-live="polite"></div>
+    <p id="connection-state" class="connection-state"><span></span>Sin conectar con Google Sheets</p>
     <section id="connection" class="card">
       <h2>Conecta tus datos</h2>
       <p>Introduce tu clave privada para conectar con Google Sheets. No se guarda en este dispositivo.</p>
@@ -29,19 +46,28 @@
       <p class="muted">Configura primero la URL del backend en config.js. Consulta el README para desplegarlo.</p>
     </section>
     <section id="home" hidden>
-      <div class="date-row"><div><p class="eyebrow">HOY ES TU DÍA</p><h2 id="today"></h2></div><div class="weight-display"><span>Tu peso</span><strong id="body-weight"></strong><button class="text-button" id="edit-weight" type="button">Editar</button></div></div>
-      <div class="section-heading"><div><p class="eyebrow">TÚ DECIDES</p><h2>¿Qué entrenamos?</h2></div></div>
-      <div class="training-grid" id="training-types">
-        <button data-type="Tren superior"><span>01</span>Tren superior <b>↗</b></button>
-        <button data-type="Tren inferior"><span>02</span>Tren inferior <b>↗</b></button>
-        <button data-type="Full Body"><span>03</span>Full Body <b>↗</b></button>
-        <button data-type="Cardio"><span>04</span>Cardio <b>↗</b></button>
-        <button data-type="Personalizado"><span>05</span>Personalizado <b>↗</b></button>
+      <div class="home-intro"><p class="eyebrow">UN DÍA MÁS PARA TI</p><h2>Hola, ¿entrenamos?</h2><p id="today" class="muted"></p></div>
+      <div class="hero card"><span class="hero-mark"><svg class="icon"><use href="#i-train"></use></svg></span><p class="eyebrow">TU SESIÓN, A TU RITMO</p><h2>Hoy decides<br>cómo avanzar.</h2><p>Elige tu entrenamiento y registra cada serie.</p><button id="start-training" class="wide" type="button">EMPEZAR ENTRENAMIENTO <span aria-hidden="true">→</span></button><button id="resume" class="secondary wide" type="button" hidden>Continuar sesión en curso →</button></div>
+      <div class="home-links">
+        <button id="history-nav" class="secondary" type="button"><svg class="icon"><use href="#i-history"></use></svg> Historial</button>
+        <button id="stats-nav" class="secondary" type="button"><svg class="icon"><use href="#i-stats"></use></svg> Estadísticas</button>
+        <button id="home-profile" class="secondary" type="button"><svg class="icon"><use href="#i-profile"></use></svg> Perfil</button>
       </div>
-      <button id="resume" class="secondary wide" type="button" hidden>Continuar sesión en curso →</button>
-      <div class="section-heading"><div><p class="eyebrow">CADA PASO CUENTA</p><h2>Tu progreso</h2></div></div>
-      <button id="history-nav" class="secondary wide" type="button">Historial y estadísticas →</button>
+      <div class="section-heading"><div><p class="eyebrow">TU CAMINO</p><h2>Última actividad</h2></div></div>
+      <div id="last-activity" class="card last-activity"></div>
+      <div class="weight-display card"><div><span>Tu peso actual</span><strong id="body-weight"></strong></div><button class="secondary" id="edit-weight" type="button">Editar</button></div>
       <p class="safety">Si un movimiento provoca dolor, detente. Las alternativas solo son adecuadas si las toleras; consulta a un profesional si las molestias persisten.</p>
+    </section>
+    <section id="training" hidden>
+      <button class="back" data-home type="button">← Inicio</button>
+      <p class="eyebrow">HOY TÚ ELIGES</p><h2>¿Qué entrenamos?</h2><p class="muted">Selecciona una sesión para empezar.</p>
+      <div class="training-grid" id="training-types">
+        <button data-type="Tren superior"><span class="type-icon"><svg class="icon"><use href="#i-train"></use></svg></span><span class="type-copy"><strong>Tren superior</strong><small>Pecho, hombros y brazos</small></span><b>↗</b></button>
+        <button data-type="Tren inferior"><span class="type-icon"><svg class="icon"><use href="#i-lower"></use></svg></span><span class="type-copy"><strong>Tren inferior</strong><small>Piernas y glúteos</small></span><b>↗</b></button>
+        <button data-type="Full Body"><span class="type-icon"><svg class="icon"><use href="#i-train"></use></svg></span><span class="type-copy"><strong>Full Body</strong><small>Todo el cuerpo</small></span><b>↗</b></button>
+        <button data-type="Cardio"><span class="type-icon"><svg class="icon"><use href="#i-cardio"></use></svg></span><span class="type-copy"><strong>Cardio</strong><small>Muévete a tu ritmo</small></span><b>↗</b></button>
+        <button data-type="Personalizado"><span class="type-icon"><svg class="icon"><use href="#i-custom"></use></svg></span><span class="type-copy"><strong>Personalizado</strong><small>Elige tus ejercicios</small></span><b>↗</b></button>
+      </div>
     </section>
     <section id="custom" hidden>
       <button class="back" data-home type="button">← Inicio</button><h2>Entrenamiento personalizado</h2>
@@ -51,14 +77,10 @@
     <section id="workout" hidden>
       <button class="back" data-home type="button">← Inicio</button>
       <div id="workout-summary"></div>
-      <div class="actions"><button id="copy-workout" class="secondary" type="button">Copiar entrenamiento</button><button id="finish-workout" class="secondary" type="button">Finalizar</button></div>
-      <form id="session-notes-form" class="card">
-        <label>Observaciones de la sesión <small>Solo en este dispositivo.</small><textarea id="session-notes" maxlength="500" rows="2"></textarea></label>
-        <button class="secondary wide" type="submit">Guardar observaciones en el dispositivo</button>
-      </form>
       <div id="exercise-view"></div>
       <div class="exercise-nav"><button id="previous" class="secondary" type="button">← Anterior</button><button id="next" type="button">Siguiente →</button></div>
-      <div class="timer card"><div><span class="muted">DESCANSO OPCIONAL</span><strong id="timer-display">00:00</strong></div><label>Segundos<input id="timer-seconds" type="number" min="1" max="3600" value="90"></label><button id="timer-start" class="secondary" type="button">Iniciar</button><button id="timer-stop" class="text-button" type="button">Parar</button></div>
+      <div class="timer card"><div class="timer-heading"><div><span class="eyebrow">DESCANSO OPCIONAL</span><h3>Temporizador</h3></div><strong id="timer-display" aria-live="off">01:30</strong></div><div class="timer-presets" id="timer-presets"><button class="secondary" type="button" data-seconds="60">60 s</button><button class="secondary" type="button" data-seconds="90">90 s</button><button class="secondary" type="button" data-seconds="120">120 s</button><button class="secondary" type="button" data-seconds="180">180 s</button></div><label>Otro tiempo (segundos)<input id="timer-seconds" type="number" min="1" max="3600" value="90" inputmode="numeric"></label><div class="timer-actions"><button id="timer-start" type="button">Iniciar</button><button id="timer-pause" class="secondary" type="button">Pausar</button><button id="timer-stop" class="secondary" type="button">Reiniciar</button></div></div>
+      <details class="session-details card"><summary>Opciones de la sesión</summary><form id="session-notes-form"><label>Observaciones <small>Solo en este dispositivo.</small><textarea id="session-notes" maxlength="500" rows="2"></textarea></label><button class="secondary wide" type="submit">Guardar observaciones</button></form><button id="copy-workout" class="secondary wide" type="button">Copiar entrenamiento</button><button id="finish-workout" class="secondary wide" type="button">Finalizar entrenamiento</button></details>
     </section>
     <section id="profile" hidden>
       <button class="back" data-home type="button">← Inicio</button><p class="eyebrow">TU PUNTO DE PARTIDA</p><h2>Perfil y restricciones</h2>
@@ -75,12 +97,29 @@
         <label class="full">Ejercicios restringidos <small>Nombres exactos separados por comas; el dolor registrado también restringe automáticamente.</small><textarea name="restricted" rows="3"></textarea></label>
         <button class="full" type="submit">Guardar perfil</button>
       </form>
+      <div class="card">
+        <h3>Gestión del historial</h3>
+        <p>Los cambios afectan solo a este dispositivo. Google Sheets conserva todos los registros.</p>
+        <button id="clear-history" class="secondary wide" type="button">Limpiar historial de la aplicación</button>
+        <button id="reset-stats" class="secondary wide" type="button">Reiniciar estadísticas</button>
+        <button id="restore-history" class="secondary wide" type="button">Restaurar historial y estadísticas</button>
+      </div>
     </section>
     <section id="history" hidden>
       <button class="back" data-home type="button">← Inicio</button><p class="eyebrow">TU EVOLUCIÓN</p><h2>Historial y estadísticas</h2>
       <div id="history-content"></div>
     </section>
+    <section id="statistics" hidden>
+      <button class="back" data-home type="button">← Inicio</button><p class="eyebrow">CADA PASO CUENTA</p><h2>Estadísticas</h2>
+      <div id="stats-content"></div>
+    </section>
   </main>
-  <footer>FOFISANO DEFINITIVO · A TU RITMO</footer>
+  <nav class="bottom-nav" id="bottom-nav" aria-label="Navegación principal">
+    <button id="nav-home" data-nav="home" type="button"><svg class="icon"><use href="#i-home"></use></svg><span>Inicio</span></button>
+    <button id="nav-training" data-nav="training" type="button"><svg class="icon"><use href="#i-train"></use></svg><span>Entrenar</span></button>
+    <button id="nav-history" data-nav="history" type="button"><svg class="icon"><use href="#i-history"></use></svg><span>Historial</span></button>
+    <button id="nav-statistics" data-nav="statistics" type="button"><svg class="icon"><use href="#i-stats"></use></svg><span>Estadísticas</span></button>
+    <button id="nav-profile" data-nav="profile" type="button"><svg class="icon"><use href="#i-profile"></use></svg><span>Perfil</span></button>
+  </nav>
 </body>
 </html>

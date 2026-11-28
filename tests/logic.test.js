@@ -63,3 +63,20 @@ test("reconoce nombres históricos, rangos y peso por lado sin inventar repetici
   assert.equal(logic.loadText(latest[logic.normalize("Pullover en polea")]), "45-50 kg");
   assert.equal(history[3].reps, "");
 });
+test("el corte por fila oculta registros antiguos incluso sin fecha y admite nuevas correcciones", () => {
+  const rows = [
+    { row: 2, exercise: "Press", date: "", weight: 40 },
+    { row: 3, exercise: "Press", date: "2020-01-01", weight: 42 }
+  ];
+  assert.equal(logic.lastHistoryRow(rows), 3);
+  assert.equal(logic.historyAfter(rows, 3).length, 0);
+  rows.push({ row: 4, exercise: "Press", date: "2020-01-01", weight: 43 });
+  const visible = logic.historyAfter(rows, 3);
+  assert.equal(visible.length, 1);
+  assert.equal(logic.loadText(logic.latestLoads(visible).press), "43 kg");
+  assert.equal(rows.length, 3);
+});
+test("ocultar el historial no elimina las restricciones por dolor al generar", () => {
+  const painful = [{ exercise: "Press", pain: true }];
+  assert.throws(() => logic.generate("Personalizado", exercises, profile, [], [], ["Press"], painful), /sin restricciones/);
+});

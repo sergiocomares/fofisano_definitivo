@@ -1,0 +1,319 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const vm = require("node:vm");
+
+const oldSession = {
+  id: "11111111-1111-4111-8111-111111111111", date: "2025-01-01T10:00:00.000Z",
+  name: "Sesión anterior", type: "Tren superior", status: "finalizada", goal: "Progresar",
+  muscles: ["Hombros"], secondary: [], exercises: [{ name: "Press hombro en máquina", muscle: "Hombros", sets: 3, reps: "8-12", rest: 90 }]
+};
+const oldRow = {
+  row: 2, date: "", dateDisplay: "", exercise: "Press hombro máquina",
+  number: 1, weight: 40, weightDisplay: "40", reps: 10, notes: "", pain: true, sessionId: ""
+};
+
+function fixture(store = new Map(), rows = [oldRow]) {
+  const elements = new Map();
+  function element(selector) {
+    if (!elements.has(selector)) elements.set(selector, {
+      value: "", innerHTML: "", textContent: "", hidden: false, disabled: false, elements: {},
+      handlers: {}, addEventListener(type, handler) { this.handlers[type] = handler; },
+      setAttribute() {}, removeAttribute() {}
+    });
+    return elements.get(selector);
+  }
+  const document = { querySelector: element, addEventListener() {} };
+  let writeFails = false;
+  const localStorage = {
+    getItem: key => store.has(key) ? store.get(key) : null,
+    setItem: (key, value) => { if (writeFails) throw new Error("storage"); store.set(key, value); },
+    removeItem: key => store.delete(key)
+  };
+  const actions = [];
+  let answer = true;
+  let connectionFails = false;
+  let allowSaves = false;
+  const window = {
+    scrollTo() {}, confirm: () => answer,
+    FofisanoApi: {
+      setKey() {},
+      async request(action, data) {
+        actions.push(action);
+        if (connectionFails) throw new Error("Sin conexión");
+        if (action === "saveSet" && allowSaves) {
+          const set = data.set;
+          let found = rows.find(row => row.operationId === set.operationId);
+          if (!found) {
+            found = { ...set, row: Math.max(1, ...rows.map(row => row.row)) + 1, dateDisplay: set.date, weightDisplay: String(set.weight) };
+            rows.push(found);
+          }
+          return JSON.parse(JSON.stringify(found));
+        }
+        if (action !== "bootstrap") throw new Error("Operación remota inesperada: " + action);
+        return { history: JSON.parse(JSON.stringify(rows)) };
+      }
+    }
+  };
+  const context = { window, document, localStorage, structuredClone, crypto: { randomUUID: () => "22222222-2222-4222-8222-222222222222" }, setInterval, clearInterval };
+  vm.createContext(context);
+  vm.runInContext(fs.readFileSync("data.js", "utf8"), context);
+  vm.runInContext(fs.readFileSync("logic.js", "utf8"), context);
+  if (!store.has("fofisano-local-v2")) {
+    store.set("fofisano-local-v2", JSON.stringify({ profile: window.FofisanoData.profile, sessions: [oldSession], session: null, drafts: {} }));
+  }
+  vm.runInContext(fs.readFileSync("app.js", "utf8"), context);
+  function fire(selector, type, extra = {}) {
+    const target = element(selector);
+    target.handlers[type]({ currentTarget: target, submitter: target, preventDefault() {}, ...extra });
+  }
+  async function flush() { for (let i = 0; i < 5; i++) await new Promise(resolve => setImmediate(resolve)); }
+  return {
+    element, fire, flush, store, rows, actions,
+    confirm(value) { answer = value; },
+    failConnection(value) { connectionFails = value; },
+    failStorage(value) { writeFails = value; },
+    allowSaves(value) { allowSaves = value; },
+    async connect() { element("#access-key").value = "test"; fire("#connect-form", "submit"); await flush(); },
+    async click(selector) { fire(selector, "click"); await flush(); }
+  };
+}
+
+test("limpiar, recargar y restaurar solo filtra datos locales y conserva perfil y catálogo", async () => {
+  const rows = [JSON.parse(JSON.stringify(oldRow))];
+  const before = JSON.stringify(rows);
+  const app = fixture(new Map(), rows);
+  await app.connect();
+  const savedProfile = JSON.parse(app.store.get("fofisano-local-v2")).profile;
+  app.confirm(false);
+  const requests = app.actions.length;
+  await app.click("#clear-history");
+  assert.equal(app.actions.length, requests);
+  assert.equal(JSON.parse(app.store.get("fofisano-local-v2")).sessions.length, 1);
+  app.confirm(true);
+  await app.click("#clear-history");
+  let local = JSON.parse(app.store.get("fofisano-local-v2"));
+  assert.equal(local.sessions.length, 0);
+  assert.equal(local.archivedSessions.length, 1);
+  assert.equal(local.historyCutoffRow, 2);
+  assert.deepEqual(local.profile, savedProfile);
+  assert.equal(JSON.stringify(rows), before);
+  await app.click("#history-nav");
+  assert.match(app.element("#history-content").innerHTML, /Sin registros/);
+  assert.match(app.element("#history-content").innerHTML, /Registros: 0/);
+  assert.doesNotMatch(app.element("#history-content").innerHTML, /Sesión anterior|40 kg/);
+
+  const reloaded = fixture(app.store, rows);
+  await reloaded.connect();
+  await reloaded.click("#history-nav");
+  assert.doesNotMatch(reloaded.element("#history-content").innerHTML, /Sesión anterior|40 kg/);
+  const customButton = { dataset: { type: "Personalizado" }, disabled: false };
+  reloaded.fire("#training-types", "click", { target: { closest: () => customButton } });
+  await reloaded.flush();
+  assert.match(reloaded.element("#custom-list").innerHTML, /Prensa de piernas/);
+  assert.doesNotMatch(reloaded.element("#custom-list").innerHTML, /Press hombro en máquina/);
+  rows.push({ ...oldRow, row: 3, weight: 42, weightDisplay: "42", pain: false });
+  await reloaded.click("#history-nav");
+  assert.match(reloaded.element("#history-content").innerHTML, /42 kg/);
+  assert.doesNotMatch(reloaded.element("#history-content").innerHTML, /40 kg/);
+  await reloaded.click("#restore-history");
+  await reloaded.click("#history-nav");
+  assert.match(reloaded.element("#history-content").innerHTML, /Sesión anterior/);
+  assert.match(reloaded.element("#history-content").innerHTML, /40 kg/);
+  local = JSON.parse(app.store.get("fofisano-local-v2"));
+  assert.equal(local.historyCutoffRow, 1);
+  assert.equal(local.archivedSessions.length, 0);
+  assert.ok([...app.actions, ...reloaded.actions].every(action => action === "bootstrap"));
+  assert.equal(rows[0].weight, 40);
+});
+
+test("reiniciar estadísticas conserva el historial y solo compara registros posteriores", async () => {
+  const rows = [JSON.parse(JSON.stringify(oldRow))];
+  const app = fixture(new Map(), rows);
+  await app.connect();
+  await app.click("#reset-stats");
+  await app.click("#history-nav");
+  let html = app.element("#history-content").innerHTML;
+  assert.match(html, /Sesión anterior/);
+  assert.match(html, /40 kg/);
+  assert.match(html, /Registros: 0 · Ejercicios: 0/);
+  assert.doesNotMatch(html, /Última carga del período: 40 kg/);
+  rows.push({ ...oldRow, row: 3, weight: 41, weightDisplay: "41" });
+  const reloaded = fixture(app.store, rows);
+  await reloaded.connect();
+  await reloaded.click("#history-nav");
+  html = reloaded.element("#history-content").innerHTML;
+  assert.match(html, /Registros: 1 · Ejercicios: 1/);
+  assert.match(html, /Última carga del período: 41 kg/);
+  assert.ok([...app.actions, ...reloaded.actions].every(action => action === "bootstrap"));
+});
+
+test("una sesión en curso conserva sus series y borradores al limpiar", async () => {
+  const store = fixture().store;
+  const local = JSON.parse(store.get("fofisano-local-v2"));
+  const active = { ...oldSession, status: "en curso" };
+  local.sessions = [active];
+  local.session = active;
+  local.drafts = { "Press hombro en máquina|2": { weight: "41", reps: "8", notes: "", pain: false } };
+  store.set("fofisano-local-v2", JSON.stringify(local));
+  const rows = [{ ...oldRow, date: "2025-01-01T10:00:00.000Z", exercise: "Press hombro en máquina", sessionId: active.id }];
+  const app = fixture(store, rows);
+  await app.connect();
+  await app.click("#clear-history");
+  await app.click("#history-nav");
+  assert.doesNotMatch(app.element("#history-content").innerHTML, /Sesión anterior|40 kg/);
+  const reloaded = fixture(store, rows);
+  await reloaded.connect();
+  await reloaded.click("#resume");
+  const workout = reloaded.element("#exercise-view").innerHTML;
+  assert.match(workout, /Última carga: <strong>Sin registro/);
+  assert.match(workout, /Guardada · corregir añade una fila/);
+  assert.match(workout, /Ejercicio restringido/);
+  reloaded.fire("#exercise-view", "click", { target: { closest: () => ({ dataset: { series: "2" } }) } });
+  assert.match(reloaded.element("#exercise-view").innerHTML, /value="41"/);
+  assert.equal(JSON.parse(store.get("fofisano-local-v2")).seriesNumber, 2);
+  await reloaded.click("#finish-workout");
+  const after = JSON.parse(store.get("fofisano-local-v2"));
+  assert.equal(after.session, null);
+  assert.equal(after.archivedSessions[0].status, "finalizada");
+  assert.equal(rows[0].weight, 40);
+  assert.ok([...app.actions, ...reloaded.actions].every(action => action === "bootstrap"));
+});
+
+test("un reintento anterior al corte no reaparece; una nueva corrección sí", async () => {
+  const store = fixture().store;
+  const local = JSON.parse(store.get("fofisano-local-v2"));
+  const active = { ...oldSession, status: "en curso" };
+  const pending = {
+    sessionId: active.id, operationId: "33333333-3333-4333-8333-333333333333",
+    date: active.date, exercise: "Press hombro en máquina", number: 1, weight: 40, reps: 10, notes: "", pain: false
+  };
+  local.sessions = [active];
+  local.session = active;
+  local.drafts = { "Press hombro en máquina|1": { weight: "40", reps: "10", notes: "", pain: false, pending } };
+  store.set("fofisano-local-v2", JSON.stringify(local));
+  const rows = [{ ...oldRow, ...pending, row: 2, weightDisplay: "40" }];
+  const app = fixture(store, rows);
+  app.allowSaves(true);
+  await app.connect();
+  await app.click("#clear-history");
+  await app.click("#resume");
+  function form(weight) {
+    return {
+      matches: () => true, dataset: { number: "1" },
+      elements: { weight: { value: weight }, reps: { value: "10" }, notes: { value: "" }, pain: { checked: false } }
+    };
+  }
+  app.fire("#exercise-view", "submit", { target: form("40"), submitter: { disabled: false } });
+  await app.flush();
+  assert.equal(rows.length, 1);
+  assert.equal(JSON.parse(store.get("fofisano-local-v2")).sessions.length, 0);
+  app.fire("#exercise-view", "submit", { target: form("41"), submitter: { disabled: false } });
+  await app.flush();
+  const saved = JSON.parse(store.get("fofisano-local-v2"));
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].weight, 40);
+  assert.equal(rows[1].weight, 41);
+  assert.equal(saved.sessions.length, 1);
+  assert.equal(saved.archivedSessions.length, 0);
+});
+
+test("si falla la lectura o el almacenamiento no se confirma ni aplica el corte", async () => {
+  const app = fixture();
+  await app.connect();
+  const initial = app.store.get("fofisano-local-v2");
+  app.failConnection(true);
+  await app.click("#clear-history");
+  assert.match(app.element("#notice").innerHTML, /Sin conexión/);
+  assert.equal(app.store.get("fofisano-local-v2"), initial);
+  app.failConnection(false);
+  app.failStorage(true);
+  await app.click("#clear-history");
+  assert.match(app.element("#notice").innerHTML, /No se pudo guardar/);
+  assert.equal(app.store.get("fofisano-local-v2"), initial);
+  app.failStorage(false);
+  await app.click("#history-nav");
+  assert.match(app.element("#history-content").innerHTML, /40 kg/);
+});
+
+test("guardar dos veces la misma serie no crea registros duplicados", async () => {
+  const store = fixture().store;
+  const local = JSON.parse(store.get("fofisano-local-v2"));
+  const active = { ...oldSession, status: "en curso" };
+  local.sessions = [active];
+  local.session = active;
+  store.set("fofisano-local-v2", JSON.stringify(local));
+  const rows = [];
+  const app = fixture(store, rows);
+  app.allowSaves(true);
+  await app.connect();
+  await app.click("#resume");
+  const form = {
+    matches: () => true, dataset: { number: "1" },
+    elements: { weight: { value: "40" }, reps: { value: "10" }, notes: { value: "" }, pain: { checked: false } }
+  };
+  app.fire("#exercise-view", "submit", { target: form, submitter: { disabled: false } });
+  app.fire("#exercise-view", "submit", { target: form, submitter: { disabled: false } });
+  await app.flush();
+  assert.equal(rows.length, 1);
+  app.fire("#exercise-view", "submit", { target: form, submitter: { disabled: false } });
+  await app.flush();
+  assert.equal(rows.length, 1);
+  assert.equal(app.actions.filter(action => action === "saveSet").length, 1);
+});
+
+test("un fallo de red muestra el error junto a la serie y permite reintentar", async () => {
+  const store = fixture().store;
+  const local = JSON.parse(store.get("fofisano-local-v2"));
+  const active = { ...oldSession, status: "en curso" };
+  local.sessions = [active];
+  local.session = active;
+  store.set("fofisano-local-v2", JSON.stringify(local));
+  const rows = [];
+  const app = fixture(store, rows);
+  app.allowSaves(true);
+  await app.connect();
+  await app.click("#resume");
+  const form = {
+    matches: () => true, dataset: { number: "1" },
+    elements: { weight: { value: "40" }, reps: { value: "10" }, notes: { value: "" }, pain: { checked: false } }
+  };
+  app.failConnection(true);
+  app.fire("#exercise-view", "submit", { target: form, submitter: { disabled: false } });
+  await app.flush();
+  assert.match(app.element("#exercise-feedback").textContent, /No se pudo confirmar/);
+  assert.match(app.element("#connection-state").innerHTML, /Sin conexión/);
+  assert.equal(rows.length, 0);
+  app.failConnection(false);
+  app.fire("#exercise-view", "submit", { target: form, submitter: { disabled: false } });
+  await app.flush();
+  assert.equal(rows.length, 1);
+  assert.match(app.element("#exercise-view").innerHTML, /Serie guardada en Google Sheets/);
+});
+
+test("el récord usa solo series completas y no interpreta cargas por lado", async () => {
+  const rows = [
+    { ...oldRow, row: 2, weight: 100, reps: "", pain: false },
+    { ...oldRow, row: 3, weight: 80, reps: 8, notes: "por lado", pain: false },
+    { ...oldRow, row: 4, weight: 60, weightDisplay: "60", reps: 10, pain: false },
+    { ...oldRow, row: 5, weight: "75,5", weightDisplay: "75,5", reps: 10, pain: false }
+  ];
+  const app = fixture(new Map(), rows);
+  await app.connect();
+  await app.click("#history-nav");
+  assert.match(app.element("#stats-content").innerHTML, /Récord personal: 75,5 kg × 10/);
+  await app.click("#reset-stats");
+  await app.click("#history-nav");
+  assert.doesNotMatch(app.element("#stats-content").innerHTML, /Récord personal: 75,5 kg/);
+});
+
+test("el temporizador permite elegir, iniciar, pausar y reiniciar", async () => {
+  const app = fixture();
+  app.fire("#timer-presets", "click", { target: { closest: () => ({ dataset: { seconds: "120" } }) } });
+  assert.equal(app.element("#timer-display").textContent, "02:00");
+  await app.click("#timer-start");
+  await app.click("#timer-pause");
+  assert.match(app.element("#timer-display").textContent, /^0[12]:\d\d$/);
+  await app.click("#timer-stop");
+  assert.equal(app.element("#timer-display").textContent, "02:00");
+});
