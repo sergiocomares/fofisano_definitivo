@@ -2,6 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const vm = require("node:vm");
+const { randomUUID } = require("node:crypto");
 
 function createBackend() {
   const cells = [
@@ -91,6 +92,30 @@ test("reintentos idempotentes y correcciones añadidas, sin sobrescribir", () =>
   assert.equal(backend.cells[6][3], 130);
   assert.match(backend.cells[7][5], /Molestias: sí/);
   assert.equal(backend.call("getHistory").data.history[6].pain, true);
+});
+test("guarda HIIT fragmentado en las seis columnas y conserva la historia al reintentar", () => {
+  const context = { window: {}, Math, Date };
+  for (const file of ["data.js", "logic.js", "hiit.js"]) vm.runInNewContext(fs.readFileSync(file, "utf8"), context);
+  const hiit = context.window.FofisanoHiit;
+  const summary = { target: 15, duration: 900, interrupted: false,
+    circuits: [{ exercises: ["Plancha", "Dead bug", "Zancadas", "Marcha rápida"], rounds: 2, work: 30, rest: 15 }],
+    completed: [{ name: "Plancha", circuit: 0, round: 0, slot: 0 }], pain: ["Zancadas"], notes: "Nota 😀 ".repeat(100) };
+  const backend = createBackend();
+  const before = JSON.stringify(backend.cells);
+  const sessionId = randomUUID();
+  const parts = hiit.summaryParts(summary).map((notes, index) => ({ ...set, sessionId, operationId: randomUUID(),
+    exercise: "HIIT · sesión", number: index + 1, weight: 0, reps: 0, notes, pain: true }));
+  assert.ok(parts.length > 1);
+  for (const part of parts) {
+    assert.equal(backend.call("saveSet", { set: part }).ok, true);
+    assert.equal(backend.call("saveSet", { set: part }).ok, true);
+  }
+  assert.equal(backend.cells.length, 6 + parts.length);
+  assert.equal(JSON.stringify(backend.cells.slice(0, 6)), before);
+  const history = backend.call("getHistory").data.history;
+  const parsed = hiit.readSummaries(history).get(sessionId);
+  assert.equal(parsed.notes, summary.notes);
+  assert.equal(parsed.pain[0], "Zancadas");
 });
 test("rechaza datos incompletos, pestaña ausente o cabeceras inesperadas sin escribir", () => {
   const backend = createBackend();

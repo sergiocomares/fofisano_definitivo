@@ -76,5 +76,31 @@
     exercises.push({ name, muscle, equipment, restricted, types, secondary: secondary ? secondary.split("|") : [],
       sets: 3, reps, rest: 60, order, calisthenics: true, unit: unit || "repeticiones", group: calisGroups[muscle], alternatives });
   });
+  const hiitExisting = {
+    "Flexiones clásicas": ["Empuje", true], "Flexiones inclinadas": ["Empuje", true],
+    "Sentadillas con peso corporal": ["Piernas", true], "Zancadas": ["Piernas", true],
+    "Plancha": ["Core", true], "Dead bug": ["Core", true], "Puente de glúteos": ["Piernas", true]
+  };
+  exercises.forEach(ex => {
+    if (hiitExisting[ex.name]) {
+      ex.types.push("HIIT");
+      [ex.hiitGroup, ex.lowImpact] = hiitExisting[ex.name];
+    }
+  });
+  [
+    ["Jumping jacks", "Cardio", "Cardio", false, "Jumping jacks sin salto, si los toleras."],
+    ["Jumping jacks sin salto", "Cardio", "Cardio", true, "Marcha rápida, si la toleras."],
+    ["Sentadillas con salto", "Cuádriceps", "Piernas", false, "Sentadillas con peso corporal, si las toleras."],
+    ["Mountain climbers", "Abdominales", "Core", true, "Dead bug, si lo toleras."],
+    ["Burpees", "Cardio", "Cardio", false, "Marcha rápida, si la toleras."],
+    ["Skipping en el sitio", "Cardio", "Cardio", false, "Marcha rápida, si la toleras."],
+    ["Rodillas al pecho", "Cardio", "Cardio", false, "Rodillas elevadas en marcha, si las toleras."],
+    ["Plancha con toque de hombros", "Abdominales", "Core", true, "Dead bug, si lo toleras."],
+    ["Escaladores cruzados", "Abdominales", "Core", true, "Dead bug, si lo toleras."],
+    ["Marcha rápida", "Cardio", "Cardio", true, "Reduce el ritmo si lo necesitas."]
+  ].forEach(([name, muscle, hiitGroup, lowImpact, alternatives]) => {
+    exercises.push({ name, muscle, hiitGroup, lowImpact, alternatives, equipment: "peso corporal", restricted: false,
+      types: ["HIIT"], secondary: [], sets: 3, reps: "30-40 s", rest: 15, order: 50, calisthenics: true, unit: "segundos" });
+  });
   window.FofisanoData = { profile, exercises };
 }());

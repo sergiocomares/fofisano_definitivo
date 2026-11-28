@@ -83,6 +83,20 @@ main { max-width: 560px; min-height: 80vh; margin: auto; padding: 4px 20px calc(
 .calis-size label:has(input:checked) { border-color: var(--accent); background: #2a392b; }
 .calis-size legend { font-weight: 750; padding: 0 6px; }
 .manual-calis { margin-top: 20px; }
+.hiit-impact { display: flex; align-items: center; gap: 12px; }
+.hiit-circuit { border-top: 1px solid var(--line); padding-top: 18px; margin-top: 18px; }
+.hiit-circuit-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.hiit-circuit-controls input, .hiit-circuit select { width: 100%; }
+.hiit-circuit select { display: block; min-height: 50px; margin-top: 8px; padding: 10px; border: 1px solid #536554; border-radius: 12px; background: #101813; color: var(--ink); }
+.hiit-exercise-row { display: grid; grid-template-columns: minmax(0, 1fr) repeat(3, 48px); align-items: center; gap: 5px; margin: 8px 0; }
+.hiit-exercise-row button { min-width: 48px; padding: 8px; }
+.hiit-clock { text-align: center; }
+.hiit-current { position: sticky; top: 0; z-index: 3; margin: -20px -20px 0; padding: 20px 20px 4px; background: var(--panel); border-radius: 20px 20px 0 0; }
+body:has(#guest-banner:not([hidden])) .hiit-current { top: 80px; }
+body.typing .hiit-current { position: static; }
+.hiit-clock #hiit-time { display: block; color: var(--accent); font-size: clamp(3.2rem, 17vw, 5rem); font-variant-numeric: tabular-nums; line-height: 1.1; }
+.hiit-clock[data-phase="rest"], .hiit-clock[data-phase="roundRest"], .hiit-clock[data-phase="cooldown"] { border-color: var(--orange); }
+.hiit-controls { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 15px; }
 .replacement-actions { display: grid; gap: 8px; margin: 14px 0; }
 .replacement-actions button { width: 100%; }
 .replacement-options button { margin: 6px 6px 0 0; }
@@ -140,6 +154,7 @@ body.typing .set-form button[type=submit] { bottom: 10px; }
 @media (orientation: landscape) and (max-height: 500px) {
   .topbar { padding-top: calc(8px + env(safe-area-inset-top)); padding-bottom: 8px; }
   .exercise-title { position: static; }
+  .hiit-current { position: static; }
   .bottom-nav { padding-bottom: calc(3px + env(safe-area-inset-bottom)); }
   .bottom-nav button { min-height: 48px; }
 }

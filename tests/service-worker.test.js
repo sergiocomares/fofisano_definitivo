@@ -20,7 +20,7 @@ function worker() {
     },
     caches: {
       open: async () => cache,
-      keys: async () => ["fofisano-shell-v0", "fofisano-shell-v1", "other-app"],
+      keys: async () => ["fofisano-shell-v0", "fofisano-shell-v1", "fofisano-shell-v2", "other-app"],
       delete: async key => deleted.push(key)
     },
     URL, console, fetch: async () => { if (!online) throw new Error("offline"); return response; }
@@ -36,10 +36,11 @@ test("la caché solo contiene recursos públicos explícitos, nunca configuraci�
   handlers.install({ waitUntil(value) { promise = value; } });
   await promise;
   assert.ok(stored.some(url => url.endsWith("/app.js")));
+  assert.ok(stored.some(url => url.endsWith("/hiit.js")));
   assert.ok(!stored.some(url => /config\.js|google|api_key/i.test(url)));
   handlers.activate({ waitUntil(value) { promise = value; } });
   await promise;
-  assert.deepEqual(deleted, ["fofisano-shell-v0"]);
+  assert.deepEqual(deleted, ["fofisano-shell-v0", "fofisano-shell-v1"]);
 
   function fetchEvent(url, method = "GET") {
     let response;

@@ -14,6 +14,7 @@
   <script defer src="config.js"></script>
   <script defer src="data.js"></script>
   <script defer src="logic.js"></script>
+  <script defer src="hiit.js"></script>
   <script defer src="api.js"></script>
   <script defer src="app.js"></script>
   <script defer src="pwa.js"></script>
@@ -74,6 +75,7 @@
         <button data-type="Full Body"><span class="type-icon"><svg class="icon"><use href="#i-train"></use></svg></span><span class="type-copy"><strong>Full Body</strong><small>Todo el cuerpo</small></span><b>↗</b></button>
         <button data-type="Cardio"><span class="type-icon"><svg class="icon"><use href="#i-cardio"></use></svg></span><span class="type-copy"><strong>Cardio</strong><small>Muévete a tu ritmo</small></span><b>↗</b></button>
         <button data-type="Calistenia" class="calisthenics-type"><span class="type-icon"><svg class="icon"><use href="#i-calisthenics"></use></svg></span><span class="type-copy"><strong>Calistenia</strong><small>Entrena con tu propio peso al aire libre</small></span><b>↗</b></button>
+        <button data-type="HIIT"><span class="type-icon"><svg class="icon"><use href="#i-cardio"></use></svg></span><span class="type-copy"><strong>HIIT</strong><small>Circuitos cortos. Intensidad máxima. 15-20 minutos.</small></span><b>↗</b></button>
         <button data-type="Personalizado"><span class="type-icon"><svg class="icon"><use href="#i-custom"></use></svg></span><span class="type-copy"><strong>Personalizado</strong><small>Elige tus ejercicios</small></span><b>↗</b></button>
       </div>
     </section>
@@ -99,6 +101,49 @@
         <p id="calisthenics-feedback" class="form-error" role="status" aria-live="polite"></p>
         <details class="card manual-calis"><summary>Seleccionar ejercicios manualmente</summary><p class="muted">Elige exactamente el número de ejercicios indicado arriba.</p><div id="calisthenics-list" class="check-list"></div><p id="manual-feedback" class="form-error" role="status" aria-live="polite"></p><button type="submit" class="secondary wide">Crear sesión con la selección</button></details>
       </form>
+    </section>
+    <section id="hiit-setup" hidden>
+      <button class="back" data-training type="button">← Entrenamientos</button>
+      <p class="eyebrow">CIRCUITOS A TU RITMO</p><h2>Prepara tu HIIT</h2>
+      <fieldset class="card calis-size"><legend>Duración de referencia</legend>
+        <label><input type="radio" name="hiit-duration" value="15" checked> 15 minutos</label>
+        <label><input type="radio" name="hiit-duration" value="20"> 20 minutos</label>
+      </fieldset>
+      <label class="card hiit-impact"><input id="hiit-low-impact" type="checkbox"> Priorizar ejercicios de bajo impacto</label>
+      <p class="safety">Adapta la intensidad a tu estado de hoy. Bajo impacto no significa libre de dolor: detente ante cualquier molestia y usa solo alternativas que toleres.</p>
+      <button id="hiit-random" class="wide" type="button">HIIT ALEATORIO</button>
+      <p id="hiit-setup-feedback" class="form-error" role="status"></p>
+      <details class="card manual-calis"><summary>HIIT PERSONALIZADO</summary>
+        <p class="muted">Organiza uno o varios circuitos de 4 a 6 ejercicios. La duración real depende de tus intervalos y puede ser distinta de la referencia elegida.</p>
+        <div id="hiit-circuits"></div>
+        <button id="hiit-add-circuit" class="secondary wide" type="button">Añadir circuito</button>
+        <p id="hiit-estimate" class="muted"></p>
+        <button id="hiit-custom-start" class="wide" type="button">COMENZAR HIIT PERSONALIZADO</button>
+      </details>
+    </section>
+    <section id="hiit-workout" hidden>
+      <button class="back" data-home type="button">← Inicio</button>
+      <div class="card hiit-clock">
+        <div class="hiit-current"><p class="eyebrow" id="hiit-phase"></p><h2 id="hiit-exercise"></h2><p id="hiit-progress"></p></div>
+        <strong id="hiit-time">00:00</strong>
+        <p>Tiempo total restante: <strong id="hiit-total"></strong></p>
+        <div class="hiit-controls"><button id="hiit-start" type="button">INICIAR / REANUDAR</button><button id="hiit-pause" class="secondary" type="button">PAUSAR</button></div>
+        <button id="hiit-done" class="secondary wide" type="button">MARCAR EJERCICIO COMPLETADO</button>
+        <button id="hiit-change" class="secondary wide" type="button">CAMBIAR EJERCICIO</button>
+        <button id="hiit-change-low" class="secondary wide" type="button">CAMBIAR POR BAJO IMPACTO</button>
+        <p id="hiit-alternatives" class="safety"></p>
+        <button id="hiit-pain" class="secondary wide" type="button">REGISTRAR MOLESTIA Y PAUSAR</button>
+        <p id="hiit-feedback" class="muted" role="status" aria-live="polite"></p>
+        <button id="hiit-finish" class="secondary wide" type="button">FINALIZAR HIIT</button>
+      </div>
+      <div id="hiit-save-card" class="card" hidden>
+        <h3>Guardar sesión</h3>
+        <p>Solo se registran como completados los ejercicios que has confirmado.</p>
+        <label>Observaciones<textarea id="hiit-notes" maxlength="3000" rows="3"></textarea></label>
+        <button id="hiit-save" class="wide" type="button">GUARDAR SESIÓN HIIT</button>
+        <p id="hiit-save-feedback" class="form-error" role="status" aria-live="polite"></p>
+        <button id="hiit-discard" class="secondary wide" type="button">DESCARTAR SIN GUARDAR</button>
+      </div>
     </section>
     <section id="workout" hidden>
       <button class="back" data-home type="button">← Inicio</button>

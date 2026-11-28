@@ -13,18 +13,18 @@ const oldRow = {
   number: 1, weight: 40, weightDisplay: "40", reps: 10, notes: "", pain: true, sessionId: ""
 };
 
-function fixture(store = new Map(), rows = [oldRow]) {
+function fixture(store = new Map(), rows = [oldRow], clock = null) {
   const elements = new Map();
   function element(selector) {
     if (!elements.has(selector)) elements.set(selector, {
       value: "", innerHTML: "", textContent: "", hidden: false, disabled: false, elements: {},
-      handlers: {}, checkedItems: [], querySelectorAll() { return this.checkedItems; },
+      handlers: {}, checkedItems: [], dataset: {}, querySelectorAll() { return this.checkedItems; },
       addEventListener(type, handler) { this.handlers[type] = handler; },
       setAttribute() {}, removeAttribute() {}
     });
     return elements.get(selector);
   }
-  const document = { querySelector: element, addEventListener() {}, body: { classList: { remove() {} } } };
+  const document = { querySelector: element, querySelectorAll() { return []; }, addEventListener() {}, body: { classList: { remove() {} } } };
   let writeFails = false;
   const storageActions = [];
   const localStorage = {
@@ -37,6 +37,7 @@ function fixture(store = new Map(), rows = [oldRow]) {
   let answer = true;
   let connectionFails = false;
   let allowSaves = false;
+  let loseSaveResponse = false;
   const window = {
     scrollTo() {}, confirm: () => answer,
     FofisanoApi: {
@@ -51,6 +52,7 @@ function fixture(store = new Map(), rows = [oldRow]) {
             found = { ...set, row: Math.max(1, ...rows.map(row => row.row)) + 1, dateDisplay: set.date, weightDisplay: String(set.weight) };
             rows.push(found);
           }
+          if (loseSaveResponse) { loseSaveResponse = false; throw new Error("Respuesta perdida"); }
           return JSON.parse(JSON.stringify(found));
         }
         if (action !== "bootstrap") throw new Error("Operación remota inesperada: " + action);
@@ -59,10 +61,12 @@ function fixture(store = new Map(), rows = [oldRow]) {
     }
   };
   let uuid = 0;
-  const context = { window, document, localStorage, structuredClone, crypto: { randomUUID: () => "22222222-2222-4222-8222-" + String(++uuid).padStart(12, "0") }, setInterval, clearInterval };
+  const context = { window, document, localStorage, structuredClone, crypto: { randomUUID: () => "22222222-2222-4222-8222-" + String(++uuid).padStart(12, "0") },
+    Date: clock ? clock.Date : Date, setInterval: clock ? clock.setInterval : setInterval, clearInterval: clock ? clock.clearInterval : clearInterval };
   vm.createContext(context);
   vm.runInContext(fs.readFileSync("data.js", "utf8"), context);
   vm.runInContext(fs.readFileSync("logic.js", "utf8"), context);
+  vm.runInContext(fs.readFileSync("hiit.js", "utf8"), context);
   if (!store.has("fofisano-local-v2")) {
     store.set("fofisano-local-v2", JSON.stringify({ profile: window.FofisanoData.profile, sessions: [oldSession], session: null, drafts: {} }));
   }
@@ -78,10 +82,99 @@ function fixture(store = new Map(), rows = [oldRow]) {
     failConnection(value) { connectionFails = value; },
     failStorage(value) { writeFails = value; },
     allowSaves(value) { allowSaves = value; },
+    loseNextSave() { loseSaveResponse = true; },
     async connect() { element("#access-key").value = "test"; fire("#connect-form", "submit"); await flush(); },
     async click(selector) { fire(selector, "click"); await flush(); }
   };
 }
+
+function virtualClock() {
+  let now = Date.parse("2026-11-28T10:00:00.000Z"), next = 0;
+  const intervals = new Map();
+  class ClockDate extends Date {
+    constructor(...args) { super(...(args.length ? args : [now])); }
+    static now() { return now; }
+  }
+  return {
+    Date: ClockDate,
+    setInterval(callback) { const id = ++next; intervals.set(id, callback); return id; },
+    clearInterval(id) { intervals.delete(id); },
+    advance(ms) { now += ms; for (const callback of [...intervals.values()]) callback(); }
+  };
+}
+async function prepareHiit(app, guest, minutes = 15) {
+  if (guest) await app.click("#guest-enter");
+  else await app.connect();
+  app.element('input[name="hiit-duration"]:checked').value = String(minutes);
+  app.fire("#training-types", "click", { target: { closest: () => ({ dataset: { type: "HIIT" } }) } });
+  await app.flush();
+  await app.click("#hiit-random");
+}
+
+test("HIIT invitado pausa, sustituye, registra dolor y guarda solo ejercicios confirmados", async () => {
+  const clock = virtualClock(), app = fixture(new Map(), [], clock);
+  const original = app.store.get("fofisano-local-v2");
+  await prepareHiit(app, true);
+  assert.equal(app.element("#hiit-total").textContent, "15:00");
+  await app.click("#hiit-start");
+  clock.advance(90000);
+  const completed = app.element("#hiit-exercise").textContent;
+  assert.equal(app.element("#hiit-phase").textContent, "TRABAJO");
+  await app.click("#hiit-done");
+  await app.click("#hiit-change-low");
+  const painful = app.element("#hiit-exercise").textContent;
+  assert.notEqual(painful, completed);
+  await app.click("#hiit-pain");
+  const remaining = app.element("#hiit-time").textContent;
+  clock.advance(120000);
+  assert.equal(app.element("#hiit-time").textContent, remaining);
+  await app.click("#hiit-start");
+  assert.match(app.element("#hiit-feedback").textContent, /restringido|molestias/);
+  await app.click("#hiit-finish");
+  app.element("#hiit-notes").value = "Ejemplo ficticio";
+  app.fire("#hiit-notes", "input", { target: app.element("#hiit-notes") });
+  await app.click("#hiit-save");
+  await app.click("#history-nav");
+  assert.match(app.element("#history-content").innerHTML, /Confirmados:/);
+  assert.ok(app.element("#history-content").innerHTML.includes(completed));
+  assert.ok(app.element("#history-content").innerHTML.includes(painful));
+  assert.match(app.element("#history-content").innerHTML, /Ejemplo ficticio/);
+  assert.deepEqual(app.actions, []);
+  assert.deepEqual(app.apiKeys, []);
+  assert.equal(app.store.get("fofisano-local-v2"), original);
+});
+
+test("HIIT reintenta una respuesta perdida sin duplicar partes ni modificar el historial anterior", async () => {
+  const clock = virtualClock(), rows = [{ ...oldRow }], app = fixture(new Map(), rows, clock);
+  app.allowSaves(true);
+  await prepareHiit(app, false, 20);
+  assert.equal(app.element("#hiit-total").textContent, "20:00");
+  await app.click("#hiit-start");
+  clock.advance(120000);
+  await app.click("#hiit-done");
+  await app.click("#hiit-finish");
+  app.element("#hiit-notes").value = "Observación ".repeat(100);
+  app.fire("#hiit-notes", "input", { target: app.element("#hiit-notes") });
+  app.loseNextSave();
+  await app.click("#hiit-save");
+  assert.match(app.element("#hiit-save-feedback").textContent, /Respuesta perdida/);
+  assert.equal(rows.length, 2);
+  const pending = JSON.parse(app.store.get("fofisano-local-v2")).session.hiit.pending;
+  assert.ok(pending.length > 1);
+  assert.equal(app.element("#hiit-discard").disabled, true);
+  const resumed = fixture(app.store, rows, clock);
+  resumed.allowSaves(true);
+  await resumed.connect();
+  await resumed.click("#resume");
+  await resumed.click("#hiit-save");
+  assert.equal(rows.length, 1 + pending.length);
+  assert.equal(new Set(rows.slice(1).map(row => row.operationId)).size, pending.length);
+  assert.equal(JSON.stringify(rows[0]), JSON.stringify(oldRow));
+  assert.ok(resumed.actions.every(action => action === "bootstrap" || action === "saveSet"));
+  await resumed.click("#history-nav");
+  assert.match(resumed.element("#history-content").innerHTML, /Observación/);
+  assert.match(resumed.element("#stats-content").innerHTML, /Sesiones HIIT: 1/);
+});
 
 test("invitado genera cada tamaño en todas las modalidades sin leer datos personales ni usar la API", async () => {
   for (const type of ["Tren superior", "Tren inferior", "Full Body", "Cardio", "Calistenia", "Personalizado"]) {

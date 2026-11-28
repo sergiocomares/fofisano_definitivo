@@ -8,6 +8,11 @@
   function isAllowed(exercise, profile, sets) {
     const restricted = (profile.restricted || []).map(normalize);
     const painful = new Set(sets.filter(set => set.pain).map(set => normalize(set.exercise)));
+    if (window.FofisanoHiit) {
+      for (const summary of window.FofisanoHiit.readSummaries(sets).values()) {
+        summary.pain.forEach(name => painful.add(normalize(name)));
+      }
+    }
     return !exercise.restricted && !restricted.includes(normalize(exercise.name)) &&
       !painful.has(normalize(exercise.name)) &&
       (profile.equipment || []).map(normalize).includes(normalize(exercise.equipment));
@@ -38,7 +43,8 @@
   function availableExercises(type, exercises, profile, safetySets, muscles) {
     const selectedMuscles = muscles && muscles.map(normalize);
     return exercises.filter(ex => isAllowed(ex, profile, safetySets) &&
-      (type === "Personalizado" ? !selectedMuscles || selectedMuscles.includes(normalize(ex.muscle)) : ex.types.includes(type)));
+      (type === "Personalizado" ? ex.types.some(item => item !== "HIIT") &&
+        (!selectedMuscles || selectedMuscles.includes(normalize(ex.muscle))) : ex.types.includes(type)));
   }
   function exerciseGroup(type, ex) {
     if (type === "Calistenia") return ex.group;

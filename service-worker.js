@@ -1,6 +1,6 @@
-const CACHE_NAME = "fofisano-shell-v1";
+const CACHE_NAME = "fofisano-shell-v2";
 const ASSETS = [
-  "./", "index.html", "styles.css", "data.js", "logic.js", "api.js", "app.js",
+  "./", "index.html", "styles.css", "data.js", "logic.js", "hiit.js", "api.js", "app.js",
   "pwa.js", "manifest.json", "icons/icon-192.png", "icons/icon-512.png"
 ].map(path => new URL(path, self.registration.scope).href);
 

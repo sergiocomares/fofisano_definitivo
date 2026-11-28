@@ -2,9 +2,10 @@
   "use strict";
   const api = window.FofisanoApi;
   const logic = window.FofisanoLogic;
+  const hiit = window.FofisanoHiit;
   const $ = selector => document.querySelector(selector);
   const escapeHtml = value => String(value == null ? "" : value).replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]));
-  const views = ["connection", "home", "training", "calisthenics", "workout", "profile", "history", "statistics"];
+  const views = ["connection", "home", "training", "calisthenics", "hiit-setup", "hiit-workout", "workout", "profile", "history", "statistics"];
   const localKey = "fofisano-local-v2";
   let data = null;
   let current = null;
@@ -23,13 +24,19 @@
   let guestMode = false;
   let guestHistory = [];
   let connecting = false;
+  let hiitTimer = null;
+  let hiitStartedAt = 0;
+  let hiitBaseElapsed = 0;
+  let hiitLastPersist = 0;
+  let hiitCircuits = [];
+  let hiitAllowedCache = [];
   function notice(message, error = false) {
     $("#notice").innerHTML = message ? '<div class="notice' + (error ? " error" : "") + '">' + escapeHtml(message) + "</div>" : "";
   }
   function show(view) {
     document.body.classList.remove("typing");
     views.forEach(id => { $("#" + id).hidden = id !== view; });
-    const active = ["training", "calisthenics", "workout"].includes(view) ? "training" : view;
+    const active = ["training", "calisthenics", "workout", "hiit-setup", "hiit-workout"].includes(view) ? "training" : view;
     for (const name of ["home", "training", "history", "statistics", "profile"]) {
       const button = $("#nav-" + name);
       if (name === active) button.setAttribute("aria-current", "page");
@@ -137,6 +144,7 @@
     throw new Error("Operación no disponible en la demostración.");
   }
   function startGuest() {
+    stopHiitTimer();
     const date = new Date().toISOString();
     const exercise = logic.sessionExercise(window.FofisanoData.exercises.find(item => item.name === "Press de pecho en máquina"));
     const session = {
@@ -182,6 +190,7 @@
   });
   $("#guest-exit").addEventListener("click", () => {
     if (savingSet || startingSession) { notice("Espera a que termine la operación en curso.", true); return; }
+    stopHiitTimer();
     setTimerSeconds(90);
     guestMode = false;
     guestHistory = [];
@@ -224,6 +233,7 @@
         $("#access-key").value = "";
         if (local && local.session) {
           current = local.session;
+          if (current.hiit) current.hiit.running = false;
           const index = data.sessions.findIndex(session => session.id === current.id);
           if (index >= 0) data.sessions[index] = current;
           else if (!data.archivedSessions.some(session => session.id === current.id)) data.sessions.push(current);
@@ -361,7 +371,7 @@
   function openTraining(button) {
     if (!data) { show("connection"); notice("Conecta primero con Google Sheets.", true); return; }
     if (current && current.status === "en curso") {
-      run(button, async () => { await refresh(); reviewExercise = null; renderWorkout(); show("workout"); });
+      run(button, async () => { await refresh(); reviewExercise = null; openCurrentWorkout(); });
     } else show("training");
   }
   $("#start-training").addEventListener("click", event => openTraining(event.currentTarget));
@@ -392,6 +402,15 @@
       if (current && current.status === "en curso") throw new Error("Ya tienes una sesión en curso. Continúala o finalízala antes de crear otra.");
       await refresh();
       setupType = button.dataset.type;
+      if (setupType === "HIIT") {
+        hiitCircuits = [newHiitCircuit()];
+        $("#hiit-low-impact").checked = false;
+        $('input[name="hiit-duration"][value="15"]').checked = true;
+        $("#hiit-setup-feedback").textContent = "";
+        renderHiitSetup();
+        show("hiit-setup");
+        return;
+      }
       $("#setup-title").textContent = setupType;
       $("#calisthenics-feedback").textContent = "";
       $("#manual-feedback").textContent = "";
@@ -458,12 +477,366 @@
     const size = $('input[name="calis-size"]:checked');
     run(event.submitter, () => startCalisthenics(selected, size ? Number(size.value) : 0));
   });
+  function newHiitCircuit() { return { exercises: [], work: 30, rest: 15, roundRest: 45, rounds: 3 }; }
+  function hiitDuration() {
+    const selected = $('input[name="hiit-duration"]:checked');
+    return selected ? Number(selected.value) : 0;
+  }
+  function hiitWarmup(duration) { return duration === 15 ? 90 : 120; }
+  function hiitTotal(circuits, duration) {
+    return hiit.timeline(circuits, hiitWarmup(duration), hiitWarmup(duration)).reduce((sum, phase) => sum + phase.seconds, 0);
+  }
+  function renderHiitSetup() {
+    const available = hiit.available(data.exercises, data.profile, data.allSets, $("#hiit-low-impact").checked);
+    $("#hiit-circuits").innerHTML = hiitCircuits.map((circuit, index) => {
+      const options = available.filter(ex => !circuit.exercises.includes(ex.name));
+      const rows = circuit.exercises.map((name, slot) => '<div class="hiit-exercise-row"><span>' + escapeHtml(name) +
+        '</span><button type="button" class="secondary" data-hiit-move="-1" data-circuit="' + index + '" data-slot="' + slot + '" aria-label="Subir ' + escapeHtml(name) + '">↑</button>' +
+        '<button type="button" class="secondary" data-hiit-move="1" data-circuit="' + index + '" data-slot="' + slot + '" aria-label="Bajar ' + escapeHtml(name) + '">↓</button>' +
+        '<button type="button" class="secondary" data-hiit-remove-exercise data-circuit="' + index + '" data-slot="' + slot + '" aria-label="Quitar ' + escapeHtml(name) + '">×</button></div>').join("");
+      return '<div class="hiit-circuit"><h3>Circuito ' + (index + 1) + '</h3>' + rows +
+        '<label>Añadir ejercicio<select data-hiit-select="' + index + '">' + options.map(ex => '<option value="' + escapeHtml(ex.name) + '">' + escapeHtml(ex.name) + " · " + escapeHtml(ex.hiitGroup) + (ex.lowImpact ? " · bajo impacto" : "") + "</option>").join("") + '</select></label>' +
+        '<button type="button" class="secondary wide" data-hiit-add-exercise="' + index + '">Añadir ejercicio</button>' +
+        '<div class="hiit-circuit-controls">' + [["work", "Trabajo (s)", 10, 300], ["rest", "Descanso (s)", 0, 300],
+          ["roundRest", "Entre rondas (s)", 0, 300], ["rounds", "Rondas", 2, 4]].map(([key, label, min, max]) =>
+          '<label>' + label + '<input type="number" inputmode="numeric" min="' + min + '" max="' + max + '" data-hiit-field="' + key + '" data-circuit="' + index + '" value="' + escapeHtml(circuit[key]) + '"></label>').join("") + '</div>' +
+        (hiitCircuits.length > 1 ? '<button type="button" class="secondary wide" data-hiit-remove-circuit="' + index + '">Quitar circuito</button>' : "") + "</div>";
+    }).join("");
+    updateHiitEstimate();
+  }
+  function updateHiitEstimate() {
+    if (hiitCircuits.some(circuit => !Number.isInteger(circuit.work) || circuit.work < 10 || circuit.work > 300 ||
+      !Number.isInteger(circuit.rest) || circuit.rest < 0 || circuit.rest > 300 ||
+      !Number.isInteger(circuit.roundRest) || circuit.roundRest < 0 || circuit.roundRest > 300 ||
+      !Number.isInteger(circuit.rounds) || circuit.rounds < 2 || circuit.rounds > 4)) {
+      $("#hiit-estimate").textContent = "Revisa los tiempos y rondas para calcular la duración.";
+      return;
+    }
+    const seconds = hiitTotal(hiitCircuits, hiitDuration());
+    $("#hiit-estimate").textContent = "Duración estimada: " + timerText(seconds * 1000) + ", incluidos calentamiento y vuelta a la calma.";
+  }
+  $("#hiit-low-impact").addEventListener("change", renderHiitSetup);
+  document.querySelectorAll('input[name="hiit-duration"]').forEach(input => input.addEventListener("change", updateHiitEstimate));
+  $("#hiit-add-circuit").addEventListener("click", () => { hiitCircuits.push(newHiitCircuit()); renderHiitSetup(); });
+  $("#hiit-circuits").addEventListener("change", event => {
+    const input = event.target.closest("[data-hiit-field]");
+    if (!input) return;
+    hiitCircuits[Number(input.dataset.circuit)][input.dataset.hiitField] = input.value === "" ? NaN : Number(input.value);
+    updateHiitEstimate();
+  });
+  $("#hiit-circuits").addEventListener("click", event => {
+    const button = event.target.closest("button");
+    if (!button) return;
+    if (button.hasAttribute("data-hiit-add-exercise")) {
+      const index = Number(button.dataset.hiitAddExercise);
+      const select = $("#hiit-circuits").querySelector('[data-hiit-select="' + index + '"]');
+      if (!select.value) { $("#hiit-setup-feedback").textContent = "No hay más ejercicios disponibles."; return; }
+      if (hiitCircuits[index].exercises.length >= 6) { $("#hiit-setup-feedback").textContent = "Cada circuito admite hasta 6 ejercicios."; return; }
+      hiitCircuits[index].exercises.push(select.value);
+    } else if (button.hasAttribute("data-hiit-remove-circuit")) {
+      hiitCircuits.splice(Number(button.dataset.hiitRemoveCircuit), 1);
+    } else if (button.hasAttribute("data-hiit-remove-exercise")) {
+      hiitCircuits[Number(button.dataset.circuit)].exercises.splice(Number(button.dataset.slot), 1);
+    } else if (button.hasAttribute("data-hiit-move")) {
+      const list = hiitCircuits[Number(button.dataset.circuit)].exercises;
+      const slot = Number(button.dataset.slot), next = slot + Number(button.dataset.hiitMove);
+      if (next >= 0 && next < list.length) [list[slot], list[next]] = [list[next], list[slot]];
+    } else return;
+    $("#hiit-setup-feedback").textContent = "";
+    renderHiitSetup();
+  });
+  async function startHiit(circuits, duration, lowImpact) {
+    if (startingSession) throw new Error("Espera a que termine la creación de la sesión.");
+    if (current && current.status === "en curso") throw new Error("Finaliza la sesión en curso antes de crear otra.");
+    startingSession = true;
+    try {
+      await refresh();
+      if (![15, 20].includes(duration)) throw new Error("Selecciona 15 o 20 minutos.");
+      hiit.validate(circuits, data.exercises, data.profile, data.allSets, lowImpact);
+      const names = [...new Set(circuits.flatMap(circuit => circuit.exercises))];
+      const selected = names.map(name => data.exercises.find(ex => ex.name === name));
+      const warmup = hiitWarmup(duration);
+      const session = {
+        id: crypto.randomUUID(), date: new Date().toISOString(), type: "HIIT", name: "HIIT · A tu ritmo",
+        goal: "Circuitos adaptados a tu ritmo", muscles: [...new Set(selected.map(ex => ex.muscle))], secondary: [],
+        exercises: selected.map(logic.sessionExercise), status: "en curso", duration: "", notes: "",
+        hiit: { target: duration, warmup, cooldown: warmup, circuits: structuredClone(circuits), lowImpact,
+          elapsedMs: 0, running: false, finished: false, interrupted: false, completed: [], pain: [], discarded: [], pending: null }
+      };
+      current = session;
+      exerciseIndex = 0;
+      seriesNumber = 1;
+      drafts = {};
+      data.sessions.push(session);
+      if (!persist()) { data.sessions.pop(); current = null; throw new Error("No se pudo guardar la sesión en este dispositivo."); }
+      renderHiit();
+      show("hiit-workout");
+      updateHome();
+      notice("HIIT preparado. Ajusta la intensidad y pulsa iniciar cuando estés listo.");
+    } finally { startingSession = false; }
+  }
+  $("#hiit-random").addEventListener("click", event => run(event.currentTarget, async () => {
+    try {
+      await refresh();
+      const duration = hiitDuration();
+      const lowImpact = $("#hiit-low-impact").checked;
+      const localLast = data.sessions.filter(session => session.type === "HIIT" && session.status === "finalizada" && session.hiit)
+        .slice().sort((a, b) => String(b.date).localeCompare(String(a.date)))[0];
+      const lastRow = data.history.filter(row => hiit.isSummary(row)).slice()
+        .sort((a, b) => String(b.date).localeCompare(String(a.date)) || b.row - a.row)[0];
+      const remoteLast = lastRow && hiit.readSummaries(data.history).get(lastRow.sessionId);
+      const previous = localLast && (!remoteLast || String(localLast.date) >= String(lastRow.date)) ?
+        localLast.hiit.circuits[0].exercises : remoteLast ? remoteLast.circuits[0].exercises : [];
+      const circuit = hiit.randomCircuit(data.exercises, data.profile, data.allSets, duration, lowImpact, previous);
+      await startHiit([circuit], duration, lowImpact);
+    } catch (error) { $("#hiit-setup-feedback").textContent = error.message; throw error; }
+  }));
+  $("#hiit-custom-start").addEventListener("click", event => run(event.currentTarget, async () => {
+    try { await startHiit(hiitCircuits, hiitDuration(), $("#hiit-low-impact").checked); }
+    catch (error) { $("#hiit-setup-feedback").textContent = error.message; throw error; }
+  }));
   $("#resume").addEventListener("click", event => run(event.currentTarget, async () => {
     await refresh();
     reviewExercise = null;
-    renderWorkout();
-    show("workout");
+    openCurrentWorkout();
   }));
+  function openCurrentWorkout() {
+    if (current.type === "HIIT") { renderHiit(); show("hiit-workout"); }
+    else { renderWorkout(); show("workout"); }
+  }
+  function stopHiitTimer() { clearInterval(hiitTimer); hiitTimer = null; }
+  function hiitPhases() { return hiit.timeline(current.hiit.circuits, current.hiit.warmup, current.hiit.cooldown); }
+  function hiitPhase() { return hiit.position(hiitPhases(), current.hiit.elapsedMs); }
+  function hiitPhaseName(phase) {
+    return phase && phase.circuit != null ? current.hiit.circuits[phase.circuit].exercises[phase.slot] : "";
+  }
+  function hiitOptions(lowImpact) {
+    const state = current.hiit;
+    const impact = state.lowImpact || lowImpact;
+    const pain = JSON.stringify(state.pain);
+    let cached = hiitAllowedCache.find(entry => entry.profile === data.profile && entry.sets === data.allSets && entry.pain === pain && entry.impact === impact);
+    if (!cached) {
+      cached = { profile: data.profile, sets: data.allSets, pain, impact,
+        exercises: hiit.available(data.exercises, data.profile, data.allSets, impact, state.pain) };
+      hiitAllowedCache = hiitAllowedCache.filter(entry => entry.profile === data.profile && entry.sets === data.allSets && entry.pain === pain);
+      hiitAllowedCache.push(cached);
+    }
+    return cached.exercises;
+  }
+  function hiitExerciseAllowed(name) {
+    return hiitOptions(false).some(ex => ex.name === name);
+  }
+  function pauseHiit() {
+    const state = current.hiit;
+    if (state.running) state.elapsedMs = Math.min(hiitBaseElapsed + Math.max(0, Date.now() - hiitStartedAt), hiitTotal(state.circuits, state.target) * 1000);
+    state.running = false;
+    stopHiitTimer();
+    persist();
+  }
+  function renderHiit() {
+    const state = current.hiit;
+    const phases = hiitPhases();
+    const position = hiit.position(phases, state.elapsedMs);
+    const phase = position.phase;
+    const name = hiitPhaseName(phase);
+    const work = !!phase && phase.kind === "work";
+    const labels = { warmup: "CALENTAMIENTO", work: "TRABAJO", rest: "DESCANSO", roundRest: "DESCANSO ENTRE RONDAS", cooldown: "VUELTA A LA CALMA" };
+    $("#hiit-phase").textContent = state.finished ? (state.interrupted ? "SESIÓN INTERRUMPIDA" : "SESIÓN TERMINADA") : labels[phase.kind];
+    $("#hiit-exercise").textContent = phase && name ? name : state.finished ? "HIIT finalizado" : labels[phase.kind];
+    $("#hiit-progress").textContent = phase && phase.circuit != null ?
+      "Circuito " + (phase.circuit + 1) + " de " + state.circuits.length + " · Ronda " + (phase.round + 1) + " de " +
+      state.circuits[phase.circuit].rounds + " · Ejercicio " + (phase.slot + 1) + " de " + state.circuits[phase.circuit].exercises.length : "";
+    $("#hiit-time").textContent = timerText(position.remainingMs);
+    $("#hiit-total").textContent = timerText(Math.max(0, hiitTotal(state.circuits, state.target) * 1000 - state.elapsedMs));
+    $(".hiit-clock").dataset.phase = phase ? phase.kind : "finished";
+    $("#hiit-start").disabled = state.running || state.finished || !!state.pending;
+    $("#hiit-pause").disabled = !state.running;
+    const marked = work && state.completed.some(item => item.circuit === phase.circuit && item.round === phase.round && item.slot === phase.slot);
+    $("#hiit-done").disabled = !work || state.finished || !!state.pending || marked || (work && !hiitExerciseAllowed(name));
+    $("#hiit-change").disabled = !work || state.finished || !!state.pending;
+    $("#hiit-change-low").disabled = !work || state.finished || !!state.pending;
+    const currentEntry = data.exercises.find(ex => ex.name === name);
+    const alternatives = work && currentEntry ? hiitOptions(true)
+      .filter(ex => ex.hiitGroup === currentEntry.hiitGroup && !state.circuits[phase.circuit].exercises.includes(ex.name) &&
+        !state.discarded.includes(ex.name)).slice(0, 3) : [];
+    $("#hiit-alternatives").textContent = alternatives.length ? "Opciones de bajo impacto: " + alternatives.map(ex => ex.name).join(", ") + ". Solo si las toleras." : "";
+    $("#hiit-pain").disabled = !work || state.finished || !!state.pending || state.pain.includes(name);
+    $("#hiit-finish").disabled = state.finished;
+    $("#hiit-save-card").hidden = !state.finished;
+    $("#hiit-notes").disabled = !!state.pending;
+    $("#hiit-discard").disabled = !!state.pending || savingSet;
+    if (document.activeElement !== $("#hiit-notes")) $("#hiit-notes").value = current.notes || "";
+  }
+  function tickHiit() {
+    if (!current || !current.hiit || !current.hiit.running) { stopHiitTimer(); return; }
+    const state = current.hiit;
+    const previousPosition = hiitPhase();
+    const previousElapsed = state.elapsedMs;
+    const previous = previousPosition.index;
+    const total = hiitTotal(state.circuits, state.target) * 1000;
+    state.elapsedMs = Math.min(total, hiitBaseElapsed + Math.max(0, Date.now() - hiitStartedAt));
+    let start = 0;
+    let restrictedStart = null;
+    for (const phase of hiitPhases()) {
+      const end = start + phase.seconds * 1000;
+      if (phase.kind === "work" && end > previousElapsed && start < state.elapsedMs && !hiitExerciseAllowed(hiitPhaseName(phase))) {
+        restrictedStart = Math.max(start, previousElapsed);
+        break;
+      }
+      start = end;
+    }
+    if (restrictedStart !== null) state.elapsedMs = restrictedStart;
+    const next = hiitPhase();
+    if (!next.phase) {
+      state.running = false;
+      state.finished = true;
+      stopHiitTimer();
+      persist();
+      notice("HIIT terminado. Revisa y guarda los ejercicios que has confirmado.");
+    } else if (restrictedStart !== null || (next.phase.kind === "work" && !hiitExerciseAllowed(hiitPhaseName(next.phase)))) {
+      state.running = false;
+      stopHiitTimer();
+      persist();
+      notice("El ejercicio está restringido o ha provocado molestias. Cambia de ejercicio antes de continuar.", true);
+    } else if (next.index !== previous || Date.now() - hiitLastPersist >= 5000) {
+      persist();
+      hiitLastPersist = Date.now();
+    }
+    renderHiit();
+  }
+  $("#hiit-start").addEventListener("click", () => {
+    if (!current || !current.hiit || current.hiit.finished || current.hiit.running) return;
+    const phase = hiitPhase().phase;
+    if (phase && phase.kind === "work" && !hiitExerciseAllowed(hiitPhaseName(phase))) {
+      $("#hiit-feedback").textContent = "Este ejercicio está restringido o ha provocado molestias. Cámbialo antes de continuar.";
+      return;
+    }
+    hiitBaseElapsed = current.hiit.elapsedMs;
+    hiitStartedAt = Date.now();
+    hiitLastPersist = Date.now();
+    current.hiit.running = true;
+    if (!persist()) { current.hiit.running = false; return; }
+    stopHiitTimer();
+    hiitTimer = setInterval(tickHiit, 250);
+    $("#hiit-feedback").textContent = "Adapta la intensidad a tu ritmo.";
+    renderHiit();
+  });
+  $("#hiit-pause").addEventListener("click", () => { pauseHiit(); renderHiit(); });
+  $("#hiit-done").addEventListener("click", () => {
+    const phase = hiitPhase().phase;
+    if (!phase || phase.kind !== "work" || current.hiit.finished || !hiitExerciseAllowed(hiitPhaseName(phase))) return;
+    const state = current.hiit;
+    if (state.completed.some(item => item.circuit === phase.circuit && item.round === phase.round && item.slot === phase.slot)) return;
+    state.completed.push({ circuit: phase.circuit, round: phase.round, slot: phase.slot, name: hiitPhaseName(phase) });
+    if (!persist()) { state.completed.pop(); return; }
+    $("#hiit-feedback").textContent = "Ejercicio confirmado como completado.";
+    renderHiit();
+  });
+  $("#hiit-pain").addEventListener("click", () => {
+    const phase = hiitPhase().phase;
+    if (!phase || phase.kind !== "work" || current.hiit.finished) return;
+    pauseHiit();
+    const name = hiitPhaseName(phase);
+    if (!current.hiit.pain.includes(name)) current.hiit.pain.push(name);
+    if (!persist()) { current.hiit.pain = current.hiit.pain.filter(item => item !== name); return; }
+    $("#hiit-feedback").textContent = "Molestia registrada. Detente y cambia de ejercicio; solo realiza alternativas que toleres.";
+    renderHiit();
+  });
+  function changeHiitExercise(lowImpact) {
+    const phase = hiitPhase().phase;
+    if (!phase || phase.kind !== "work" || current.hiit.finished) return;
+    const state = current.hiit, circuit = state.circuits[phase.circuit], name = circuit.exercises[phase.slot];
+    const old = data.exercises.find(ex => ex.name === name);
+    const candidates = hiitOptions(lowImpact)
+      .filter(ex => !circuit.exercises.includes(ex.name) && !state.discarded.includes(ex.name));
+    if (!candidates.length) { $("#hiit-feedback").textContent = "No quedan alternativas compatibles sin repetir en este circuito."; return; }
+    const same = old ? candidates.filter(ex => ex.hiitGroup === old.hiitGroup) : [];
+    const pool = same.length ? same : candidates;
+    const replacement = pool[Math.floor(Math.random() * pool.length)];
+    const previousExercises = current.exercises, previousMuscles = current.muscles;
+    circuit.exercises[phase.slot] = replacement.name;
+    state.discarded.push(name);
+    const names = [...new Set(state.circuits.flatMap(item => item.exercises))];
+    const selected = names.map(item => data.exercises.find(ex => ex.name === item));
+    current.exercises = selected.map(logic.sessionExercise);
+    current.muscles = [...new Set(selected.map(ex => ex.muscle))];
+    if (!persist()) {
+      circuit.exercises[phase.slot] = name;
+      state.discarded.pop();
+      current.exercises = previousExercises;
+      current.muscles = previousMuscles;
+      return;
+    }
+    $("#hiit-feedback").textContent = "Ejercicio cambiado. No reinicia el intervalo; realiza la alternativa solo si la toleras.";
+    renderHiit();
+  }
+  $("#hiit-change").addEventListener("click", () => changeHiitExercise(false));
+  $("#hiit-change-low").addEventListener("click", () => changeHiitExercise(true));
+  $("#hiit-finish").addEventListener("click", () => {
+    if (!current || !current.hiit || current.hiit.finished || savingSet) return;
+    if (!window.confirm("¿Finalizar el HIIT ahora? Solo se contarán los ejercicios confirmados.")) return;
+    pauseHiit();
+    current.hiit.finished = true;
+    current.hiit.interrupted = current.hiit.elapsedMs < hiitTotal(current.hiit.circuits, current.hiit.target) * 1000;
+    if (!persist()) { current.hiit.finished = false; return; }
+    renderHiit();
+  });
+  $("#hiit-notes").addEventListener("input", event => { current.notes = event.target.value; persist(); });
+  $("#hiit-save").addEventListener("click", event => run(event.currentTarget, async () => {
+    if (!current || !current.hiit || !current.hiit.finished || savingSet) return;
+    const session = current, state = session.hiit;
+    savingSet = true;
+    try {
+      if (!state.pending) {
+        const summary = { target: state.target, duration: Math.floor(state.elapsedMs / 1000), interrupted: state.interrupted,
+          warmup: state.warmup, cooldown: state.cooldown, circuits: state.circuits, completed: state.completed, pain: state.pain, notes: session.notes || "" };
+        const parts = hiit.summaryParts(summary);
+        if (parts.length > 1000) throw new Error("La sesión contiene demasiados datos para guardarse.");
+        state.pending = parts.map((notes, index) => ({ sessionId: session.id, operationId: crypto.randomUUID(), date: session.date,
+          exercise: "HIIT · sesión", number: index + 1, weight: 0, reps: 0, notes, pain: state.pain.length > 0 }));
+        if (!persist()) { state.pending = null; throw new Error("No se pudo conservar el guardado para reintentar."); }
+      }
+      renderHiit();
+      let latestRow = null;
+      for (const set of state.pending) {
+        try { latestRow = await request("saveSet", { set }); }
+        catch (error) { connectionState(false); throw error; }
+      }
+      await refresh();
+      if (latestRow && latestRow.row > data.historyCutoffRow) {
+        const index = data.archivedSessions.findIndex(item => item.id === session.id);
+        if (index >= 0) {
+          data.archivedSessions.splice(index, 1);
+          if (!data.sessions.some(item => item.id === session.id)) data.sessions.push(session);
+        }
+      }
+      session.status = "finalizada";
+      session.duration = Math.round(state.elapsedMs / 60000);
+      if (!persist()) { session.status = "en curso"; throw new Error("La sesión se guardó, pero no se pudo actualizar este dispositivo. Reintenta."); }
+      current = null;
+      updateHome();
+      show("home");
+      $("#hiit-save-feedback").textContent = "";
+      notice(guestMode ? "Sesión HIIT de demostración guardada en memoria." : "Sesión HIIT guardada en Google Sheets.");
+    } catch (error) {
+      $("#hiit-save-feedback").textContent = error.message || "No se pudo confirmar la sesión. Reinténtalo.";
+      if (current && current.hiit) renderHiit();
+      throw error;
+    } finally { savingSet = false; }
+  }));
+  $("#hiit-discard").addEventListener("click", () => {
+    if (!current || !current.hiit || !current.hiit.finished || current.hiit.pending || savingSet) return;
+    if (!window.confirm("¿Descartar esta sesión HIIT sin guardarla?")) return;
+    const session = current;
+    const previousSessions = data.sessions, previousArchived = data.archivedSessions;
+    data.sessions = data.sessions.filter(item => item.id !== session.id);
+    data.archivedSessions = data.archivedSessions.filter(item => item.id !== session.id);
+    current = null;
+    if (!persist()) { current = session; data.sessions = previousSessions; data.archivedSessions = previousArchived; return; }
+    updateHome();
+    show("home");
+    notice("Sesión HIIT descartada sin guardar.");
+  });
   function draftKey(exercise, number) { return exercise + "|" + number; }
   function currentExercise() { return reviewExercise || current.exercises[exerciseIndex]; }
   function renderWorkout() {
@@ -817,19 +1190,40 @@
     if (row.pain) parts.push("Molestias");
     return parts.join(" · ");
   }
+  function hiitSummaryText(summary) {
+    const circuits = summary.circuits.map((circuit, index) => "Circuito configurado " + (index + 1) + ": " + circuit.exercises.join(", ") +
+      " · " + circuit.rounds + " rondas · " + circuit.work + "/" + circuit.rest + " s").join(" | ");
+    const completed = summary.completed.map(item => item.name + " (circuito " + (item.circuit + 1) + ", ronda " + (item.round + 1) + ")").join(", ");
+    const completedCircuits = summary.circuits.filter((circuit, index) =>
+      Array.from({ length: circuit.rounds }, (_, round) => round).every(round =>
+        circuit.exercises.every((_, slot) => summary.completed.some(item => item.circuit === index && item.round === round && item.slot === slot)))).length;
+    return "Duración: " + timerText(summary.duration * 1000) + (summary.interrupted ? " · Interrumpida" : " · Finalizada") +
+      " · Circuitos completados: " + completedCircuits + " de " + summary.circuits.length + " · " + circuits + " · Confirmados: " + (completed || "ninguno") +
+      (summary.pain.length ? " · Molestias: " + summary.pain.join(", ") : " · Sin molestias indicadas") +
+      (summary.notes ? " · " + summary.notes : "");
+  }
   function renderHistory() {
     const sessions = data.sessions.slice().sort((a, b) => String(b.date).localeCompare(String(a.date)));
+    const hiitSummaries = hiit.readSummaries(data.history);
     let html = '<div class="card"><h3>Entrenamientos</h3>';
     if (!sessions.length) html += '<p class="muted">Todavía no hay entrenamientos.</p>';
     for (const session of sessions) {
       const sets = data.sets.filter(s => s.sessionId === session.id);
       const retired = (session.retiredExercises || []).filter(ex => sets.some(set => logic.normalize(set.exercise) === logic.normalize(ex.name)));
+      if (session.type === "HIIT") {
+        const summary = hiitSummaries.get(session.id);
+        html += '<div class="history-item"><strong>' + escapeHtml(session.name) + '</strong><p class="muted">' + escapeHtml(dateText(session.date)) +
+          " · " + escapeHtml(session.status) + '</p><p>' + escapeHtml(summary ? hiitSummaryText(summary) : "Sesión en curso o guardado aún sin confirmar.") + "</p>" +
+          (session.status === "en curso" ? '<button class="secondary history-open" data-id="' + escapeHtml(session.id) + '" type="button">Continuar HIIT</button>' : "") + "</div>";
+        continue;
+      }
       html += '<div class="history-item"><strong>' + escapeHtml(session.name) + '</strong><p class="muted">' + dateText(session.date) + " · " + escapeHtml(session.status) + " · " + escapeHtml((session.muscles || []).join(", ")) + '</p><p>' + (sets.length ? sets.map(s => escapeHtml(s.exercise) + ": " + escapeHtml(historySetText(s))).join("<br>") : "Sin series registradas.") + '</p><button class="secondary history-open" data-id="' + escapeHtml(session.id) + '" type="button">Ver o corregir series</button>' +
         retired.map(ex => '<button class="secondary history-open" data-id="' + escapeHtml(session.id) + '" data-review="' + escapeHtml(ex.name) + '" type="button">Corregir ' + escapeHtml(ex.name) + "</button>").join("") + "</div>";
     }
     html += '</div><div class="card"><h3>Historial de series</h3><p class="muted">Se muestran las filas visibles, incluidas correcciones. Una celda vacía no se interpreta como cero.</p>';
     const groups = new Map();
     for (const row of data.history) {
+      if (hiit.isSummary(row)) continue;
       const key = logic.normalize(row.exercise);
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(row);
@@ -845,14 +1239,23 @@
         return parts.map(escapeHtml).join(" · ");
       }).join("<br>") + "</p></div>";
     }
-    const statsSets = effectiveSets(data.statsHistory);
+    html += '</div><div class="card"><h3>Sesiones HIIT registradas</h3>';
+    if (!hiitSummaries.size) html += '<p class="muted">Sin sesiones HIIT completas visibles.</p>';
+    for (const [id, summary] of hiitSummaries) {
+      const row = data.history.find(item => item.sessionId === id && hiit.isSummary(item));
+      html += '<div class="history-item"><strong>' + escapeHtml(row.dateDisplay || dateText(row.date)) + '</strong><p>' + escapeHtml(hiitSummaryText(summary)) + "</p></div>";
+    }
+    if (data.history.some(row => hiit.isSummary(row) && !hiitSummaries.has(row.sessionId))) html += '<p class="form-error">Hay una sesión HIIT con datos incompletos; reintenta su guardado desde este dispositivo.</p>';
+    const statsSets = effectiveSets(data.statsHistory).filter(row => !hiit.isSummary(row));
     const latest = logic.latestLoads(statsSets);
     const names = new Map();
     for (const row of statsSets) {
       const key = logic.normalize(row.exercise);
       if (key) names.set(key, row.exercise);
     }
-    let stats = '<div class="card"><h3>Evolución y estadísticas</h3><p>Registros: ' + data.statsHistory.length + " · Ejercicios: " + names.size + '</p><p class="muted">El récord es el mayor peso registrado en una serie completa sin asistencia; no es una estimación de 1RM.</p>';
+    const hiitStats = hiit.readSummaries(data.statsHistory);
+    let stats = '<div class="card"><h3>Evolución y estadísticas</h3><p>Registros: ' + data.statsHistory.filter(row => !hiit.isSummary(row)).length +
+      " · Ejercicios: " + names.size + " · Sesiones HIIT: " + hiitStats.size + '</p><p class="muted">El récord es el mayor peso registrado en una serie completa sin asistencia; no es una estimación de 1RM.</p>';
     if (!names.size) stats += '<p class="muted">Sin datos para comparar.</p>';
     for (const [key, name] of [...names.entries()].sort((a, b) => a[1].localeCompare(b[1], "es"))) {
       const records = statsSets.map(row => ({ row, weight: recordWeight(row.weight) })).filter(item =>
@@ -886,7 +1289,6 @@
     if (button.dataset.review && !reviewExercise) { notice("No se encontró el ejercicio retirado.", true); return; }
     seriesNumber = 1;
     persist();
-    renderWorkout();
-    show("workout");
+    openCurrentWorkout();
   });
 }());
