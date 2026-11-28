@@ -1,0 +1,65 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const vm = require("node:vm");
+const context = { window: {}, crypto: { randomUUID: () => "test-id" }, Math, Date };
+vm.runInNewContext(fs.readFileSync("logic.js", "utf8"), context);
+const logic = context.window.FofisanoLogic;
+
+const profile = { goal: "Progresar", equipment: ["máquina"], restricted: ["Jalón amplio"] };
+const exercises = [
+  { name: "Jalón amplio", muscle: "Espalda", equipment: "máquina", restricted: false, types: ["Tren superior", "Full Body"], secondary: [], sets: 3, reps: "8-12", rest: 90, order: 1 },
+  { name: "Press", muscle: "Pecho", equipment: "máquina", restricted: false, types: ["Tren superior", "Full Body"], secondary: [], sets: 3, reps: "8-12", rest: 90, order: 2 },
+  { name: "Prensa", muscle: "Piernas", equipment: "máquina", restricted: false, types: ["Tren inferior", "Full Body"], secondary: [], sets: 3, reps: "8-12", rest: 90, order: 3 },
+  { name: "Remo", muscle: "Espalda", equipment: "máquina", restricted: true, types: ["Tren superior"], secondary: [], sets: 3, reps: "8-12", rest: 90, order: 4 }
+];
+
+test("se excluyen restricciones del perfil, catálogo, dolor y material", () => {
+  assert.equal(logic.isAllowed(exercises[0], profile, []), false);
+  assert.equal(logic.isAllowed(exercises[3], profile, []), false);
+  assert.equal(logic.isAllowed(exercises[1], profile, [{ exercise: "press", pain: true }]), false);
+  assert.equal(logic.isAllowed(exercises[1], { ...profile, equipment: [] }, []), false);
+  assert.equal(logic.isAllowed(exercises[1], profile, [{ exercise: "press", pain: false }]), true);
+});
+test("Full Body combina trenes y personalizado no elude restricciones", () => {
+  const session = logic.generate("Full Body", exercises, profile, [], []);
+  assert.deepEqual(Array.from(session.exercises, ex => ex.name), ["Press", "Prensa"]);
+  assert.throws(() => logic.generate("Personalizado", exercises, profile, [], [], ["Jalón amplio"]), /sin restricciones/);
+});
+test("una sesión reciente reduce la prioridad del ejercicio repetido", () => {
+  const many = Array.from({ length: 7 }, (_, index) => ({
+    ...exercises[1], name: "Press " + index, muscle: "Pecho " + index
+  }));
+  const recent = [{ status: "finalizada", date: "2026-01-01", exercises: [many[0]] }];
+  const result = logic.generate("Tren superior", many, profile, recent, []);
+  assert.equal(result.exercises.some(ex => ex.name === "Press 0"), false);
+});
+test("cargas iniciales sin fecha quedan detrás de series y WhatsApp no inventa cargas", () => {
+  const history = [
+    { exercise: "Press", date: "", weight: 40 },
+    { exercise: "Press", date: "2026-01-01T10:00:00.000Z", weight: 42 },
+    { exercise: "Press", date: "2026-02-01T10:00:00.000Z", weight: "" }
+  ];
+  assert.equal(logic.loadText(logic.latestLoads(history).press), "42 kg");
+  assert.equal(logic.loadText(), "Sin registro");
+  const text = logic.formatWorkout({ type: "Full Body", goal: "Progresar", exercises: [{ name: "Press", sets: 3, reps: "8-12" }, { name: "Prensa", sets: 3, reps: "10" }] }, history);
+  assert.match(text, /Press 3x8-12 \(42 kg\)/);
+  assert.match(text, /Prensa 3x10$/);
+  assert.doesNotMatch(text, /último/i);
+});
+test("reconoce nombres históricos, rangos y peso por lado sin inventar repeticiones", () => {
+  const history = [
+    { exercise: "Prensa piernas", date: "2025-01-01", weight: 125 },
+    { exercise: "Extensión cuádriceps", date: "", weight: 85 },
+    { exercise: "Press hombro máquina", date: "", weight: 40 },
+    { exercise: "Peso muerto rumano", date: "", weight: 10, reps: "", notes: "por lado" },
+    { exercise: "Pullover", date: "", weight: "45-50", reps: "" }
+  ];
+  const latest = logic.latestLoads(history);
+  assert.equal(logic.loadText(latest[logic.normalize("Prensa de piernas")]), "125 kg");
+  assert.equal(logic.loadText(latest[logic.normalize("Extensión de cuádriceps")]), "85 kg");
+  assert.equal(logic.loadText(latest[logic.normalize("Press hombro en máquina")]), "40 kg");
+  assert.equal(logic.loadText(latest[logic.normalize("Peso muerto rumano")]), "10 kg por lado");
+  assert.equal(logic.loadText(latest[logic.normalize("Pullover en polea")]), "45-50 kg");
+  assert.equal(history[3].reps, "");
+});

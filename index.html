@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#111715">
+  <title>Fofisano Definitivo</title>
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="config.js"></script>
+  <script defer src="data.js"></script>
+  <script defer src="logic.js"></script>
+  <script defer src="api.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div><p class="eyebrow">ENTRENA A TU MANERA</p><h1>FOFISANO <span>DEFINITIVO</span></h1><p class="subtitle">Mi entrenamiento. Mi progreso.</p></div>
+    <button class="icon-button" id="profile-nav" type="button">Perfil</button>
+  </header>
+  <main>
+    <div id="notice" role="status" aria-live="polite"></div>
+    <section id="connection" class="card">
+      <h2>Conecta tus datos</h2>
+      <p>Introduce tu clave privada para conectar con Google Sheets. No se guarda en este dispositivo.</p>
+      <form id="connect-form" class="inline-form">
+        <label class="grow">Clave de acceso<input id="access-key" type="password" autocomplete="off" required></label>
+        <button type="submit">Conectar</button>
+      </form>
+      <p class="muted">Configura primero la URL del backend en config.js. Consulta el README para desplegarlo.</p>
+    </section>
+    <section id="home" hidden>
+      <div class="date-row"><div><p class="eyebrow">HOY ES TU DÍA</p><h2 id="today"></h2></div><div class="weight-display"><span>Tu peso</span><strong id="body-weight"></strong><button class="text-button" id="edit-weight" type="button">Editar</button></div></div>
+      <div class="section-heading"><div><p class="eyebrow">TÚ DECIDES</p><h2>¿Qué entrenamos?</h2></div></div>
+      <div class="training-grid" id="training-types">
+        <button data-type="Tren superior"><span>01</span>Tren superior <b>↗</b></button>
+        <button data-type="Tren inferior"><span>02</span>Tren inferior <b>↗</b></button>
+        <button data-type="Full Body"><span>03</span>Full Body <b>↗</b></button>
+        <button data-type="Cardio"><span>04</span>Cardio <b>↗</b></button>
+        <button data-type="Personalizado"><span>05</span>Personalizado <b>↗</b></button>
+      </div>
+      <button id="resume" class="secondary wide" type="button" hidden>Continuar sesión en curso →</button>
+      <div class="section-heading"><div><p class="eyebrow">CADA PASO CUENTA</p><h2>Tu progreso</h2></div></div>
+      <button id="history-nav" class="secondary wide" type="button">Historial y estadísticas →</button>
+      <p class="safety">Si un movimiento provoca dolor, detente. Las alternativas solo son adecuadas si las toleras; consulta a un profesional si las molestias persisten.</p>
+    </section>
+    <section id="custom" hidden>
+      <button class="back" data-home type="button">← Inicio</button><h2>Entrenamiento personalizado</h2>
+      <p>Selecciona ejercicios disponibles y sin restricciones.</p>
+      <form id="custom-form"><div id="custom-list" class="check-list"></div><button type="submit" class="wide">Crear sesión</button></form>
+    </section>
+    <section id="workout" hidden>
+      <button class="back" data-home type="button">← Inicio</button>
+      <div id="workout-summary"></div>
+      <div class="actions"><button id="copy-workout" class="secondary" type="button">Copiar entrenamiento</button><button id="finish-workout" class="secondary" type="button">Finalizar</button></div>
+      <form id="session-notes-form" class="card">
+        <label>Observaciones de la sesión <small>Solo en este dispositivo.</small><textarea id="session-notes" maxlength="500" rows="2"></textarea></label>
+        <button class="secondary wide" type="submit">Guardar observaciones en el dispositivo</button>
+      </form>
+      <div id="exercise-view"></div>
+      <div class="exercise-nav"><button id="previous" class="secondary" type="button">← Anterior</button><button id="next" type="button">Siguiente →</button></div>
+      <div class="timer card"><div><span class="muted">DESCANSO OPCIONAL</span><strong id="timer-display">00:00</strong></div><label>Segundos<input id="timer-seconds" type="number" min="1" max="3600" value="90"></label><button id="timer-start" class="secondary" type="button">Iniciar</button><button id="timer-stop" class="text-button" type="button">Parar</button></div>
+    </section>
+    <section id="profile" hidden>
+      <button class="back" data-home type="button">← Inicio</button><p class="eyebrow">TU PUNTO DE PARTIDA</p><h2>Perfil y restricciones</h2>
+      <p class="muted">El perfil se guarda únicamente en este dispositivo.</p>
+      <form id="profile-form" class="card form-grid">
+        <label>Edad<input name="age" type="number" min="1" max="120" required></label>
+        <label>Altura (cm)<input name="height" type="number" min="1" max="250" required></label>
+        <label>Peso actual (kg)<input name="weight" type="number" min="1" max="500" step="0.1" required></label>
+        <label>Nivel<input name="level" required></label>
+        <label class="full">Objetivo<input name="goal" required></label>
+        <label class="full">Entrenamiento habitual<input name="environment" required></label>
+        <label class="full">Material disponible <small>Separado por comas. Usa los nombres del catálogo indicados en el README.</small><input name="equipment" required></label>
+        <label class="full">Molestias y observaciones<textarea name="discomfort" rows="3"></textarea></label>
+        <label class="full">Ejercicios restringidos <small>Nombres exactos separados por comas; el dolor registrado también restringe automáticamente.</small><textarea name="restricted" rows="3"></textarea></label>
+        <button class="full" type="submit">Guardar perfil</button>
+      </form>
+    </section>
+    <section id="history" hidden>
+      <button class="back" data-home type="button">← Inicio</button><p class="eyebrow">TU EVOLUCIÓN</p><h2>Historial y estadísticas</h2>
+      <div id="history-content"></div>
+    </section>
+  </main>
+  <footer>FOFISANO DEFINITIVO · A TU RITMO</footer>
+</body>
+</html>
