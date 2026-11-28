@@ -358,7 +358,7 @@ test("una sesión en curso conserva sus series y borradores al limpiar", async (
   await reloaded.connect();
   await reloaded.click("#resume");
   const workout = reloaded.element("#exercise-view").innerHTML;
-  assert.match(workout, /Última carga: <strong>Sin registro/);
+  assert.match(workout, /Sin registros anteriores/);
   assert.match(workout, /Guardada · corregir añade una fila/);
   assert.match(workout, /Ejercicio restringido/);
   reloaded.fire("#exercise-view", "click", { target: { closest: () => ({ dataset: { series: "2" } }) } });
@@ -822,6 +822,178 @@ test("guarda segundos, repeticiones, lastre y asistencia y recupera la serie ant
   assert.match(app.element("#history-content").innerHTML, /Asistencia: banda media/);
   assert.match(app.element("#history-content").innerHTML, /5 kg de lastre/);
   assert.doesNotMatch(app.element("#history-content").innerHTML, /CALISTENIA_V1/);
+});
+
+test("precarga las series anteriores sin sobrescribir borradores ni guardar datos automáticamente", async () => {
+  const store = fixture().store;
+  const local = JSON.parse(store.get("fofisano-local-v2"));
+  const active = { ...oldSession, id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", status: "en curso" };
+  local.sessions = [active]; local.session = active;
+  store.set("fofisano-local-v2", JSON.stringify(local));
+  const rows = [12, 10, 8].map((reps, index) => ({ ...oldRow, row: index + 2, date: "2025-01-01T10:00:00Z",
+    exercise: "Press hombro máquina", sessionId: oldSession.id, number: index + 1, weight: 40, reps, pain: false }));
+  const original = JSON.stringify(rows);
+  const app = fixture(store, rows);
+  await app.connect(); await app.click("#resume");
+  let html = app.element("#exercise-view").innerHTML;
+  assert.match(html, /Anterior: <strong>40 kg × 12 repeticiones/);
+  assert.match(html, /3 series identificadas · Serie 1/);
+  assert.match(html, /name="weight"[^>]*value="40"/);
+  assert.match(html, /name="reps"[^>]*value="12"/);
+  app.fire("#exercise-view", "click", { target: { closest: () => ({ dataset: { series: "2" } }) } });
+  assert.match(app.element("#exercise-view").innerHTML, /name="reps"[^>]*value="10"/);
+  const form = { dataset: { number: "2" }, querySelector: () => null, elements: {
+    weight: { value: "42.5" }, reps: { value: "9" }, notes: { value: "" }, pain: { checked: false }
+  } };
+  app.fire("#exercise-view", "input", { target: { closest: () => form } });
+  assert.match(app.element("#set-comparison").textContent, /Actual: 42,5 kg × 9 repeticiones · Cambio sin guardar: \+2,5 kg · -1 rep/);
+  app.fire("#exercise-view", "click", { target: { closest: () => ({ dataset: { series: "3" } }) } });
+  assert.match(app.element("#exercise-view").innerHTML, /name="reps"[^>]*value="8"/);
+  app.fire("#exercise-view", "click", { target: { closest: () => ({ dataset: { series: "2" } }) } });
+  html = app.element("#exercise-view").innerHTML;
+  assert.match(html, /name="weight"[^>]*value="42.5"/);
+  assert.match(html, /name="reps"[^>]*value="9"/);
+  assert.equal(JSON.stringify(rows), original);
+  assert.ok(app.actions.every(action => action === "bootstrap"));
+});
+
+test("calistenia y cardio recuperan unidades fiables, lastre y distancia sin modificar la hoja", async () => {
+  const store = fixture().store, local = JSON.parse(store.get("fofisano-local-v2"));
+  const active = { ...oldSession, id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", status: "en curso", exercises: [
+    { name: "Plancha", muscle: "Abdominales", sets: 3, reps: "30-45 s", rest: 60, calisthenics: true, unit: "segundos" },
+    { name: "Cinta de correr", muscle: "Cardio", sets: 1, reps: "20 min", rest: 0 },
+    { name: "Press de pecho en máquina", muscle: "Pecho", sets: 3, reps: "8-12", rest: 90 }
+  ] };
+  local.sessions = [active]; local.session = active;
+  store.set("fofisano-local-v2", JSON.stringify(local));
+  const rows = [
+    { ...oldRow, row: 2, date: "2025-01-01T10:00:00Z", exercise: "Plancha", sessionId: oldSession.id, weight: 0, reps: 45,
+      notes: '[CALISTENIA_V1] {"unit":"segundos","assistance":""}\n', pain: false },
+    { ...oldRow, row: 3, date: "2025-01-01T10:00:00Z", exercise: "Cinta de correr", sessionId: oldSession.id, weight: 0, reps: 20,
+      notes: '[CARDIO_V1] {"distance":2.5}\nCaminata', pain: false }
+  ];
+  const original = JSON.stringify(rows), app = fixture(store, rows);
+  app.allowSaves(true);
+  await app.connect(); await app.click("#resume");
+  let html = app.element("#exercise-view").innerHTML;
+  assert.match(html, /Anterior: <strong>45 segundos/);
+  assert.match(html, /name="weight"[^>]*value=""/);
+  assert.match(html, /name="reps"[^>]*value="45"/);
+  await app.click("#next");
+  html = app.element("#exercise-view").innerHTML;
+  assert.match(html, /Anterior: <strong>20 minutos × 2,5 km/);
+  assert.match(html, /name="distance"[^>]*value="2.5"/);
+  assert.doesNotMatch(html, /Peso \(kg\)/);
+  const form = { matches: () => true, dataset: { number: "1" }, elements: {
+    weight: { value: "0" }, reps: { value: "25" }, distance: { value: "3.2" }, notes: { value: "Ritmo suave" }, pain: { checked: false }
+  } };
+  app.fire("#exercise-view", "submit", { target: form, submitter: { disabled: false } });
+  await app.flush();
+  assert.equal(rows[2].weight, 0);
+  assert.equal(rows[2].reps, 25);
+  assert.match(rows[2].notes, /"distance":3.2/);
+  assert.equal(JSON.stringify(rows.slice(0, 2)), original);
+  await app.click("#next");
+  html = app.element("#exercise-view").innerHTML;
+  assert.match(html, /Sin registros anteriores/);
+  assert.match(html, /name="weight"[^>]*value=""/);
+  assert.match(html, /name="reps"[^>]*value=""/);
+  await app.click("#history-nav");
+  assert.match(app.element("#history-content").innerHTML, /25 minutos · 3.2 km/);
+  assert.doesNotMatch(app.element("#history-content").innerHTML, /CARDIO_V1/);
+});
+
+test("cardio recupera un guardado incierto con su distancia y sin duplicados", async () => {
+  const store = fixture().store, local = JSON.parse(store.get("fofisano-local-v2"));
+  const active = { ...oldSession, status: "en curso", type: "Cardio", exercises: [
+    { name: "Cinta de correr", muscle: "Cardio", sets: 1, reps: "20 min", rest: 0 }
+  ] };
+  local.sessions = [active]; local.session = active;
+  store.set("fofisano-local-v2", JSON.stringify(local));
+  const rows = [], app = fixture(store, rows);
+  app.allowSaves(true);
+  await app.connect(); await app.click("#resume");
+  const form = { matches: () => true, dataset: { number: "1" }, elements: {
+    weight: { value: "0" }, reps: { value: "20" }, distance: { value: "2.5" }, notes: { value: "Suave" }, pain: { checked: false }
+  } };
+  app.loseNextSave();
+  app.fire("#exercise-view", "submit", { target: form, submitter: { disabled: false } });
+  await app.flush();
+  assert.equal(rows.length, 1);
+  form.elements.distance.value = "3";
+  app.fire("#exercise-view", "submit", { target: form, submitter: { disabled: false } });
+  await app.flush();
+  assert.match(app.element("#exercise-feedback").textContent, /guardado sin confirmar/);
+  app.fire("#exercise-view", "click", { target: { closest: selector => selector === "button[data-restore-pending]" ? {} : null } });
+  const draft = JSON.parse(store.get("fofisano-local-v2")).drafts["Cinta de correr|1"];
+  assert.equal(draft.distance, "2.5");
+  assert.equal(draft.notes, "Suave");
+  form.elements.distance.value = draft.distance;
+  app.fire("#exercise-view", "submit", { target: form, submitter: { disabled: false } });
+  await app.flush();
+  assert.equal(rows.length, 1);
+  assert.match(rows[0].notes, /"distance":2.5/);
+});
+
+test("HIIT recupera solo ejercicios confirmados y tiempos del último resumen", async () => {
+  const summary = { duration: 500, interrupted: true, circuits: [{
+    exercises: ["Plancha", "Dead bug", "Zancadas", "Flexiones clásicas"], rounds: 2, work: 35, rest: 17, roundRest: 50
+  }], completed: [{ circuit: 0, round: 0, slot: 0, name: "Plancha" }], pain: [], notes: "" };
+  const rows = [{ ...oldRow, row: 2, date: "2025-01-01T10:00:00Z", sessionId: oldSession.id,
+    exercise: "HIIT · sesión", notes: "[HIIT1:1/1]\n" + JSON.stringify(summary), pain: false }];
+  const app = fixture(new Map(), rows);
+  await app.connect();
+  app.fire("#training-types", "click", { target: { closest: () => ({ dataset: { type: "HIIT" } }) } });
+  await app.flush();
+  assert.match(app.element("#hiit-previous").textContent, /trabajo 35 s · descanso 17 s · confirmados: Plancha/);
+  const html = app.element("#hiit-circuits").innerHTML;
+  assert.match(html, /hiit-exercise-row"><span>Plancha/);
+  assert.doesNotMatch(html, /hiit-exercise-row"><span>Dead bug/);
+  assert.match(html, /data-hiit-field="work"[^>]*value="35"/);
+  assert.match(html, /data-hiit-field="rest"[^>]*value="17"/);
+});
+
+test("al sustituir se precarga el historial del ejercicio nuevo sin copiar molestias", async () => {
+  const store = fixture().store, local = JSON.parse(store.get("fofisano-local-v2"));
+  const active = { ...oldSession, id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", status: "en curso", type: "Calistenia",
+    calisEquipment: ["peso corporal", "apoyo elevado"], exercises: [
+      { name: "Flexiones clásicas", muscle: "Pecho", sets: 3, reps: "8-15", rest: 60, calisthenics: true, unit: "repeticiones" }
+    ] };
+  local.sessions = [active]; local.session = active;
+  store.set("fofisano-local-v2", JSON.stringify(local));
+  const rows = [{ ...oldRow, row: 2, date: "2025-01-01T10:00:00Z", sessionId: oldSession.id, exercise: "Flexiones inclinadas",
+    weight: 5, reps: 12, notes: '[CALISTENIA_V1] {"unit":"repeticiones","assistance":"banda"}\n', pain: false }];
+  const app = fixture(store, rows);
+  await app.connect(); await app.click("#resume");
+  assert.match(app.element("#exercise-view").innerHTML, /Sin registros anteriores/);
+  app.fire("#exercise-view", "click", { target: { closest: selector => selector === "button[data-replace]" ? {} : null } });
+  const html = app.element("#exercise-view").innerHTML;
+  assert.match(html, /Flexiones inclinadas/);
+  assert.match(html, /Anterior: <strong>5 kg de lastre × 12 repeticiones × asistencia: banda/);
+  assert.match(html, /name="weight"[^>]*value="5"/);
+  assert.match(html, /name="reps"[^>]*value="12"/);
+  assert.match(html, /name="assistance"[^>]*value="banda"/);
+  assert.doesNotMatch(html, /name="pain" type="checkbox" checked/);
+  assert.equal(rows.length, 1);
+});
+
+test("la memoria de invitado usa la serie ficticia sin consultar datos personales ni la API", async () => {
+  const store = fixture().store, original = store.get("fofisano-local-v2");
+  const app = fixture(store, [{ ...oldRow }]);
+  await app.click("#guest-enter");
+  app.element("#calisthenics-list").checkedItems = [
+    "Press de pecho en máquina", "Press inclinado con mancuernas", "Peck Deck",
+    "Press hombro en máquina", "Elevaciones laterales", "Press inclinado en máquina"
+  ].map(value => ({ value }));
+  app.element('input[name="calis-size"]:checked').value = "6";
+  app.fire("#training-types", "click", { target: { closest: () => ({ dataset: { type: "Tren superior" } }) } });
+  await app.flush();
+  app.fire("#calisthenics-form", "submit"); await app.flush();
+  const html = app.element("#exercise-view").innerHTML;
+  assert.match(html, /Anterior: <strong>25 kg × 10 repeticiones/);
+  assert.match(html, /name="weight"[^>]*value="25"/);
+  assert.deepEqual(app.actions, []);
+  assert.equal(store.get("fofisano-local-v2"), original);
 });
 
 test("el récord usa solo series completas y no interpreta cargas por lado", async () => {

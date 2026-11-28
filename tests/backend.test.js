@@ -147,3 +147,17 @@ test("guarda calistenia y segundos sin cambiar columnas ni registros anteriores"
   assert.equal(backend.call("saveSet", { set: calis }).ok, true);
   assert.equal(backend.cells.length, 7);
 });
+test("guarda distancia de cardio en observaciones conservando las seis columnas", () => {
+  const backend = createBackend();
+  const before = JSON.stringify(backend.cells);
+  const notes = '[CARDIO_V1] {"distance":2.5}\nRitmo suave';
+  const cardio = { ...set, exercise: "Cinta de correr", weight: 0, reps: 20, notes };
+  assert.equal(backend.call("saveSet", { set: cardio }).ok, true);
+  assert.equal(backend.call("saveSet", { set: cardio }).ok, true);
+  const row = backend.call("getHistory").data.history.at(-1);
+  assert.equal(row.notes, notes);
+  assert.equal(row.reps, 20);
+  assert.equal(backend.cells.length, 7);
+  assert.equal(backend.cells[6].length, 6);
+  assert.equal(JSON.stringify(backend.cells.slice(0, 6)), before);
+});

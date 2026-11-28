@@ -403,10 +403,23 @@
       await refresh();
       setupType = button.dataset.type;
       if (setupType === "HIIT") {
-        hiitCircuits = [newHiitCircuit()];
         $("#hiit-low-impact").checked = false;
         $('input[name="hiit-duration"][value="15"]').checked = true;
         $("#hiit-setup-feedback").textContent = "";
+        const previousHiit = latestHiitSummary();
+        const available = new Set(hiit.available(data.exercises, data.profile, data.allSets, false).map(ex => logic.normalize(ex.name)));
+        hiitCircuits = previousHiit ? previousHiit.circuits.map((circuit, index) => {
+          const names = [...new Set(previousHiit.completed.filter(item => item.circuit === index).map(item => item.name))]
+            .filter(name => available.has(logic.normalize(name))).slice(0, 6);
+          return { exercises: names, work: circuit.work, rest: circuit.rest,
+            roundRest: Number.isInteger(circuit.roundRest) && circuit.roundRest >= 0 && circuit.roundRest <= 300 ? circuit.roundRest : "",
+            rounds: circuit.rounds };
+        }) : [newHiitCircuit()];
+        $("#hiit-previous").textContent = previousHiit ?
+          "HIIT anterior: " + previousHiit.circuits.map((circuit, index) => {
+            const completed = [...new Set(previousHiit.completed.filter(item => item.circuit === index).map(item => item.name))];
+            return "Circuito " + (index + 1) + " · trabajo " + circuit.work + " s · descanso " + circuit.rest + " s · confirmados: " + (completed.join(", ") || "ninguno");
+          }).join(" | ") + ". Los ejercicios confirmados y disponibles se precargan en HIIT personalizado." : "Sin registros anteriores de HIIT.";
         renderHiitSetup();
         show("hiit-setup");
         return;
@@ -478,6 +491,12 @@
     run(event.submitter, () => startCalisthenics(selected, size ? Number(size.value) : 0));
   });
   function newHiitCircuit() { return { exercises: [], work: 30, rest: 15, roundRest: 45, rounds: 3 }; }
+  function latestHiitSummary() {
+    const summaries = hiit.readSummaries(data.history);
+    const rows = data.history.filter(row => hiit.isSummary(row) && summaries.has(row.sessionId))
+      .slice().sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")) || b.row - a.row);
+    return rows.length ? summaries.get(rows[0].sessionId) : null;
+  }
   function hiitDuration() {
     const selected = $('input[name="hiit-duration"]:checked');
     return selected ? Number(selected.value) : 0;
@@ -839,12 +858,46 @@
   });
   function draftKey(exercise, number) { return exercise + "|" + number; }
   function currentExercise() { return reviewExercise || current.exercises[exerciseIndex]; }
+  function referenceValues(row, calisthenics, cardio, unit) {
+    if (!row) return { weight: "", reps: "", distance: "", assistance: "" };
+    const details = logic.calisNotes(row.notes);
+    const cardioDetails = logic.cardioNotes(row.notes);
+    const weight = logic.numberValue(row.weight);
+    const reps = logic.numberValue(row.reps, true);
+    const compatibleUnit = !calisthenics || (details.calisthenics ? details.unit === unit : unit === "repeticiones");
+    return {
+      weight: !cardio && weight !== null && weight <= 2000 && !/por lado/i.test(String(row.notes || "") + " " + String(row.weightDisplay || "")) &&
+        (!calisthenics || weight > 0) ? String(weight) : "",
+      reps: compatibleUnit && reps !== null && reps <= 10000 && (!cardio || row.sessionId) ? String(reps) : "",
+      distance: cardioDetails.distance === null ? "" : String(cardioDetails.distance),
+      assistance: calisthenics && details.calisthenics && compatibleUnit ? details.assistance : ""
+    };
+  }
+  function referenceText(values, calisthenics, cardio, unit) {
+    const parts = [];
+    if (values.weight !== "") parts.push(values.weight.replace(".", ",") + (calisthenics ? " kg de lastre" : " kg"));
+    if (values.reps !== "") parts.push(values.reps + " " + (cardio ? "minutos" : unit));
+    if (values.distance !== "") parts.push(values.distance.replace(".", ",") + " km");
+    if (values.assistance) parts.push("asistencia: " + values.assistance);
+    return parts.length ? parts.join(" × ") : "Sin valores interpretables";
+  }
+  function comparisonText(reference, currentValues, calisthenics, cardio, unit, confirmed = false) {
+    const changes = [];
+    for (const [key, label] of [["weight", "kg"], ["reps", cardio ? "min" : unit === "segundos" ? "s" : "rep."], ["distance", "km"]]) {
+      if (reference[key] === "" || currentValues[key] === "") continue;
+      const before = logic.numberValue(reference[key]), now = logic.numberValue(currentValues[key]);
+      if (before === null || now === null || before === now) continue;
+      const difference = Number((now - before).toFixed(2));
+      changes.push((difference > 0 ? "+" : "") + String(difference).replace(".", ",") + " " + label);
+    }
+    return changes.length ? "Actual: " + referenceText(currentValues, calisthenics, cardio, unit) +
+      (confirmed ? " · Cambio registrado: " : " · Cambio sin guardar: ") + changes.join(" · ") : "";
+  }
   function renderWorkout() {
     document.body.classList.remove("typing");
     const ex = currentExercise();
     if (!ex) { notice("La sesión no contiene ejercicios válidos.", true); return; }
     seriesNumber = Math.max(1, Math.min(seriesNumber, ex.sets));
-    const latest = logic.latestLoads(data.history)[logic.normalize(ex.name)];
     const catalogue = data.exercises.find(item => item.name === ex.name);
     const calisthenics = !!(ex.calisthenics || (catalogue && catalogue.calisthenics));
     const cardio = !!(catalogue && catalogue.types.includes("Cardio"));
@@ -853,6 +906,9 @@
     const restricted = !logic.isAllowed(catalogue || { name: ex.name, restricted: true }, profile, data.allSets);
     const previousSet = data.allSets.filter(row => row.sessionId === current.id && logic.normalize(row.exercise) === logic.normalize(ex.name) &&
       Number(row.number) < seriesNumber && row.reps !== "" && row.reps != null).sort((a, b) => Number(b.number) - Number(a.number))[0];
+    const previous = logic.previousExercise(data.history, ex.name, current.id);
+    const referenceRow = previous && (previous.byNumber.get(seriesNumber) || previous.latest);
+    const reference = referenceValues(referenceRow, calisthenics, cardio, unit);
     $("#workout-summary").innerHTML = '<div class="workout-heading"><p class="eyebrow">' + escapeHtml(current.type) + '</p><h2>' + escapeHtml(current.name) + '</h2><details><summary>Detalles del entrenamiento</summary><p>' + escapeHtml(current.goal) + '</p><p class="muted">Principales: ' + escapeHtml(current.muscles.join(", ")) + " · Secundarios: " + escapeHtml(current.secondary.join(", ") || "—") + "</p></details></div>";
     $("#session-notes").value = current.notes || "";
     let html = '<article class="card exercise-card"><div class="exercise-title"><p class="eyebrow">' +
@@ -863,7 +919,13 @@
     } else if (current.status === "en curso") {
       html += '<div class="replacement-actions"><button type="button" class="secondary" data-replace>CAMBIAR EJERCICIO</button><button type="button" class="secondary" data-replace>No puedo realizarlo</button></div><div id="replacement-feedback" class="replacement-options" role="status" aria-live="polite"></div>';
     }
-    html += '<div class="load-badge">' + (calisthenics ? "Último lastre" : "Última carga") + ': <strong>' + escapeHtml(logic.loadText(latest)) + "</strong>" +
+    html += '<div class="load-badge">' + (previous ? 'Anterior: <strong>' + escapeHtml(referenceText(reference, calisthenics, cardio, unit)) + '</strong><p>' +
+      (previous.count === null ? "Número de series no identificable" : previous.count + (previous.count === 1 ? " serie identificada" : " series identificadas")) +
+      (previous.byNumber.has(seriesNumber) ? " · Serie " + seriesNumber : " · Referencia general") + "</p>" : "<strong>Sin registros anteriores</strong>") +
+      (referenceRow && !cardio && reference.weight === "" && referenceRow.weight != null &&
+        String(referenceRow.weight).trim() !== "" && (logic.numberValue(referenceRow.weight) === null ||
+        /por lado/i.test(String(referenceRow.notes || "") + " " + String(referenceRow.weightDisplay || ""))) ?
+        "<p>Carga anterior: " + escapeHtml(logic.loadText(referenceRow)) + " (no precargada).</p>" : "") +
       (previousSet ? '<p>Serie anterior: ' + escapeHtml(previousSet.reps) + " " + escapeHtml(logic.calisNotes(previousSet.notes).unit || (cardio ? "minutos" : "repeticiones")) + "</p>" : '<p>Serie anterior: sin registro</p>') + "</div>";
     if (restricted) html += '<p class="tag">Ejercicio restringido o no disponible. Si provoca molestias, detente y no lo realices.</p>';
     if (calisthenics && catalogue && catalogue.alternatives) html += '<p class="muted">Opciones de dificultad: ' + escapeHtml(catalogue.alternatives) + " Solo si las toleras.</p>";
@@ -876,13 +938,17 @@
     }
     const saved = data.allSets.find(s => s.sessionId === current.id && s.exercise === ex.name && s.number === seriesNumber);
     const draft = drafts[draftKey(ex.name, seriesNumber)];
-    const set = draft || saved || {};
-    const details = draft ? { notes: draft.notes || "", assistance: draft.assistance || "" } : logic.calisNotes(set.notes);
+    const prefill = current.status === "en curso" && previous ? reference : {};
+    const set = draft || saved || prefill;
+    const details = draft ? { notes: draft.notes || "", assistance: draft.assistance || "", distance: draft.distance || "" } :
+      saved ? (cardio ? logic.cardioNotes(set.notes) : logic.calisNotes(set.notes)) : { notes: "", assistance: prefill.assistance || "", distance: prefill.distance || "" };
     const confirmed = saved && !draft;
     html += '</div><form class="set-form" data-number="' + seriesNumber + '"><div class="set-head"><h3>Serie ' + seriesNumber + '</h3><span class="set-status' + (confirmed ? ' saved' : '') + '">' + (confirmed ? "Guardada · corregir añade una fila" : "Pendiente") + '</span></div><div class="set-fields">' +
-      (calisthenics ? '<label>' + (unit === "segundos" ? "Segundos" : "Repeticiones") + '<input name="reps" type="number" min="0" max="10000" step="1" inputmode="numeric" required value="' + escapeHtml(set.reps == null ? "" : set.reps) + '"></label><label>Lastre adicional (kg) <small>Opcional; vacío significa sin lastre.</small><input name="weight" type="number" min="0" max="2000" step="0.1" inputmode="decimal" value="' + escapeHtml(set.weight == null ? "" : set.weight) + '"></label><label>Asistencia <small>Opcional: banda, máquina o nivel utilizado.</small><input name="assistance" maxlength="100" value="' + escapeHtml(details.assistance || "") + '"></label>' :
-        '<label>Peso (kg)<input name="weight" type="number" min="0" max="2000" step="0.1" inputmode="decimal" required value="' + escapeHtml(set.weight == null ? "" : set.weight) + '"></label><label>' + (cardio ? "Minutos" : "Repeticiones") + '<input name="reps" type="number" min="0" max="10000" step="1" inputmode="numeric" required value="' + escapeHtml(set.reps == null ? "" : set.reps) + '"></label>') +
-      '</div><details' + (details.notes ? " open" : "") + '><summary>Observaciones</summary><label>Nota opcional<input name="notes" maxlength="500" value="' + escapeHtml(details.notes || "") + '"></label></details><label class="pain"><input name="pain" type="checkbox" ' + (set.pain ? "checked" : "") + '> Dolor o molestias</label>' +
+      (calisthenics ? '<label>' + (unit === "segundos" ? "Segundos" : "Repeticiones") + '<input name="reps" type="number" min="0" max="10000" step="1" inputmode="numeric" required value="' + escapeHtml(set.reps == null ? "" : set.reps) + '"></label><label>Lastre adicional (kg) <small>Opcional; vacío significa sin lastre.</small><input name="weight" type="number" min="0" max="2000" step="any" inputmode="decimal" value="' + escapeHtml(set.weight == null || set.weight === 0 ? "" : set.weight) + '"></label><label>Asistencia <small>Opcional: banda, máquina o nivel utilizado.</small><input name="assistance" maxlength="100" value="' + escapeHtml(details.assistance || "") + '"></label>' :
+        cardio ? '<input name="weight" type="hidden" value="0"><label>Minutos<input name="reps" type="number" min="0" max="10000" step="1" inputmode="numeric" required value="' + escapeHtml(set.reps == null ? "" : set.reps) + '"></label><label>Distancia (km) <small>Opcional</small><input name="distance" type="number" min="0" max="10000" step="any" inputmode="decimal" value="' + escapeHtml(details.distance == null ? "" : details.distance) + '"></label>' :
+        '<label>Peso (kg)<input name="weight" type="number" min="0" max="2000" step="any" inputmode="decimal" required value="' + escapeHtml(set.weight == null ? "" : set.weight) + '"></label><label>Repeticiones<input name="reps" type="number" min="0" max="10000" step="1" inputmode="numeric" required value="' + escapeHtml(set.reps == null ? "" : set.reps) + '"></label>') +
+      '</div><p id="set-comparison" class="muted" role="status">' + escapeHtml(comparisonText(reference, { weight: set.weight == null ? "" : String(set.weight), reps: set.reps == null ? "" : String(set.reps), distance: details.distance == null ? "" : String(details.distance) }, calisthenics, cardio, unit, confirmed)) +
+      '</p><details' + (details.notes ? " open" : "") + '><summary>Observaciones</summary><label>Nota opcional<input name="notes" maxlength="500" value="' + escapeHtml(details.notes || "") + '"></label></details><label class="pain"><input name="pain" type="checkbox" ' + (saved || draft ? (set.pain ? "checked" : "") : "") + '> Dolor o molestias</label>' +
       (draft && draft.pending ? '<button type="button" class="secondary wide" data-restore-pending>Restablecer datos del guardado pendiente</button>' : "") +
       '<p id="exercise-feedback" class="muted" role="status">' + (lastSaved && lastSaved.sessionId === current.id && lastSaved.exercise === ex.name && lastSaved.number === seriesNumber && confirmed ? (guestMode ? "✓ Serie de demostración guardada en memoria." : "✓ Serie guardada en Google Sheets.") : "") + '</p><button type="submit">GUARDAR SERIE</button></form><button id="quick-rest" class="secondary wide" type="button">Iniciar descanso · <span id="quick-rest-time">' + escapeHtml(timerText(timerRemaining)) + "</span></button>";
     $("#exercise-view").innerHTML = html + "</article>";
@@ -974,9 +1040,10 @@
         const pending = previous.pending;
         const catalogue = data.exercises.find(item => item.name === ex.name);
         const calisthenics = !!(ex.calisthenics || (catalogue && catalogue.calisthenics));
-        const details = calisthenics ? logic.calisNotes(pending.notes) : { notes: pending.notes };
+        const cardio = !!(catalogue && catalogue.types.includes("Cardio"));
+        const details = calisthenics ? logic.calisNotes(pending.notes) : cardio ? logic.cardioNotes(pending.notes) : { notes: pending.notes };
         drafts[key] = { weight: String(pending.weight), reps: String(pending.reps), notes: details.notes,
-          assistance: details.assistance || "", pain: pending.pain, pending };
+          assistance: details.assistance || "", distance: details.distance == null ? "" : String(details.distance), pain: pending.pain, pending };
         if (!persist()) { drafts[key] = previous; return; }
         renderWorkout();
         $("#exercise-feedback").textContent = "Datos restablecidos. Pulsa GUARDAR SERIE para reintentar.";
@@ -992,9 +1059,19 @@
     const pending = drafts[key] && drafts[key].pending;
     drafts[key] = {
       weight: form.elements.weight.value, reps: form.elements.reps.value,
-      notes: form.elements.notes.value, assistance: form.elements.assistance ? form.elements.assistance.value : "", pain: form.elements.pain.checked,
+      notes: form.elements.notes.value, assistance: form.elements.assistance ? form.elements.assistance.value : "",
+      distance: form.elements.distance ? form.elements.distance.value : "", pain: form.elements.pain.checked,
       ...(pending ? { pending } : {})
     };
+    const ex = currentExercise();
+    const catalogue = data.exercises.find(item => item.name === ex.name);
+    const calisthenics = !!(ex.calisthenics || (catalogue && catalogue.calisthenics));
+    const cardio = !!(catalogue && catalogue.types.includes("Cardio"));
+    const unit = ex.unit || (catalogue && catalogue.unit) || "repeticiones";
+    const previous = logic.previousExercise(data.history, ex.name, current.id);
+    const row = previous && (previous.byNumber.get(Number(form.dataset.number)) || previous.latest);
+    const reference = referenceValues(row, calisthenics, cardio, unit);
+    $("#set-comparison").textContent = comparisonText(reference, drafts[key], calisthenics, cardio, unit);
     const status = form.querySelector(".set-status");
     if (status) { status.textContent = "Pendiente"; status.className = "set-status"; }
     const feedback = $("#exercise-feedback");
@@ -1010,10 +1087,13 @@
     const exercise = exerciseDetails.name;
     const catalogue = data.exercises.find(item => item.name === exercise);
     const calisthenics = !!(exerciseDetails.calisthenics || (catalogue && catalogue.calisthenics));
+    const cardio = !!(catalogue && catalogue.types.includes("Cardio"));
     const unit = exerciseDetails.unit || (catalogue && catalogue.unit) || "repeticiones";
     const assistance = calisthenics ? form.elements.assistance.value.trim() : "";
     const userNotes = form.elements.notes.value.trim();
-    const notes = calisthenics ? logic.calisNotesText(unit, assistance, userNotes) : userNotes;
+    const distanceText = cardio && form.elements.distance ? form.elements.distance.value.trim() : "";
+    const distance = distanceText ? logic.numberValue(distanceText) : null;
+    const notes = calisthenics ? logic.calisNotesText(unit, assistance, userNotes) : cardio ? logic.cardioNotesText(distance, userNotes) : userNotes;
     const number = Number(form.dataset.number);
     const saved = data.allSets.find(item => item.sessionId === session.id && item.exercise === exercise && item.number === number);
     const date = saved ? saved.date : (current.status === "finalizada" ? current.date : new Date().toISOString());
@@ -1037,13 +1117,14 @@
       try {
         const key = draftKey(exercise, number);
         const draft = drafts[key] || {};
+        if (distanceText && (distance === null || distance > 10000)) throw new Error("Introduce una distancia válida entre 0 y 10000 km.");
         if (notes.length > 500) throw new Error("Las observaciones y la asistencia son demasiado largas para guardarlas juntas.");
         if (draft.pending && (draft.pending.weight !== Number(form.elements.weight.value) || draft.pending.reps !== Number(form.elements.reps.value) ||
             draft.pending.notes !== notes || draft.pending.pain !== form.elements.pain.checked)) {
           throw new Error("Hay un guardado sin confirmar. Restablece sus datos y reinténtalo antes de cambiarlos.");
         }
         const set = draft.pending || { sessionId: session.id, operationId: crypto.randomUUID(), date, exercise, number, weight: Number(form.elements.weight.value), reps: Number(form.elements.reps.value), notes, pain: form.elements.pain.checked };
-        drafts[key] = { weight: form.elements.weight.value, reps: form.elements.reps.value, notes: form.elements.notes.value, assistance, pain: form.elements.pain.checked, pending: set };
+        drafts[key] = { weight: form.elements.weight.value, reps: form.elements.reps.value, notes: form.elements.notes.value, assistance, distance: distanceText, pain: form.elements.pain.checked, pending: set };
         if (!persist()) throw new Error("No se pudo conservar el borrador para un reintento seguro.");
         let savedRow;
         try { savedRow = await request("saveSet", { set }); }
@@ -1183,10 +1264,14 @@
   }
   function historySetText(row) {
     const details = logic.calisNotes(row.notes);
-    const parts = [logic.loadText(row)];
-    if (row.reps !== "" && row.reps != null) parts.push(row.reps + " " + (details.unit || "repeticiones/minutos"));
+    const catalogue = data.exercises.find(ex => logic.normalize(ex.name) === logic.normalize(row.exercise));
+    const cardio = !!(catalogue && catalogue.types.includes("Cardio"));
+    const cardioDetails = cardio ? logic.cardioNotes(row.notes) : null;
+    const parts = cardio ? [] : [logic.loadText(row)];
+    if (row.reps !== "" && row.reps != null) parts.push(row.reps + " " + (cardio && row.sessionId ? "minutos" : details.unit || "repeticiones/minutos"));
+    if (cardioDetails && cardioDetails.distance !== null) parts.push(cardioDetails.distance + " km");
     if (details.assistance) parts.push("Asistencia: " + details.assistance);
-    if (details.notes) parts.push(details.notes);
+    if (cardioDetails ? cardioDetails.notes : details.notes) parts.push(cardioDetails ? cardioDetails.notes : details.notes);
     if (row.pain) parts.push("Molestias");
     return parts.join(" · ");
   }
@@ -1258,6 +1343,13 @@
       " · Ejercicios: " + names.size + " · Sesiones HIIT: " + hiitStats.size + '</p><p class="muted">El récord es el mayor peso registrado en una serie completa sin asistencia; no es una estimación de 1RM.</p>';
     if (!names.size) stats += '<p class="muted">Sin datos para comparar.</p>';
     for (const [key, name] of [...names.entries()].sort((a, b) => a[1].localeCompare(b[1], "es"))) {
+      const catalogue = data.exercises.find(ex => logic.normalize(ex.name) === key);
+      if (catalogue && catalogue.types.includes("Cardio")) {
+        const row = statsSets.filter(item => logic.normalize(item.exercise) === key).slice()
+          .sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")) || b.row - a.row)[0];
+        stats += '<div class="history-item"><strong>' + escapeHtml(name) + '</strong><p>Último registro: ' + escapeHtml(historySetText(row)) + "</p></div>";
+        continue;
+      }
       const records = statsSets.map(row => ({ row, weight: recordWeight(row.weight) })).filter(item =>
         logic.normalize(item.row.exercise) === key && Number.isFinite(item.weight) && item.weight > 0 &&
         /^\d+$/.test(String(item.row.number)) && Number(item.row.number) > 0 &&

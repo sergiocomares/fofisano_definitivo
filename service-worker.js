@@ -1,4 +1,4 @@
-const CACHE_NAME = "fofisano-shell-v2";
+const CACHE_NAME = "fofisano-shell-v3";
 const ASSETS = [
   "./", "index.html", "styles.css", "data.js", "logic.js", "hiit.js", "api.js", "app.js",
   "pwa.js", "manifest.json", "icons/icon-192.png", "icons/icon-512.png"

@@ -40,7 +40,7 @@ test("la caché solo contiene recursos públicos explícitos, nunca configuraci�
   assert.ok(!stored.some(url => /config\.js|google|api_key/i.test(url)));
   handlers.activate({ waitUntil(value) { promise = value; } });
   await promise;
-  assert.deepEqual(deleted, ["fofisano-shell-v0", "fofisano-shell-v1"]);
+  assert.deepEqual(deleted, ["fofisano-shell-v0", "fofisano-shell-v1", "fofisano-shell-v2"]);
 
   function fetchEvent(url, method = "GET") {
     let response;

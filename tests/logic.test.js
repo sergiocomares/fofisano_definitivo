@@ -48,6 +48,24 @@ test("cargas iniciales sin fecha quedan detrás de series y WhatsApp no inventa 
   assert.match(text, /Prensa 3x10$/);
   assert.doesNotMatch(text, /último/i);
 });
+test("la memoria agrupa por sesión y aplica la última corrección de cada serie", () => {
+  const rows = [
+    { row: 2, exercise: "Press hombro máquina", date: "2025-01-01", sessionId: "old", number: 1, weight: 20 },
+    { row: 3, exercise: "Press hombro en máquina", date: "2026-01-01", sessionId: "last", number: 1, weight: 40 },
+    { row: 4, exercise: "Press hombro en máquina", date: "2026-01-01", sessionId: "last", number: 2, weight: 42 },
+    { row: 5, exercise: "Press hombro en máquina", date: "2026-01-01", sessionId: "last", number: 1, weight: 45 },
+    { row: 6, exercise: "Press hombro en máquina", date: "2027-01-01", sessionId: "current", number: 1, weight: 50 }
+  ];
+  const memory = logic.previousExercise(rows, "Press hombro en máquina", "current");
+  assert.equal(memory.count, 2);
+  assert.equal(memory.byNumber.get(1).weight, 45);
+  assert.equal(memory.byNumber.get(2).weight, 42);
+  const legacy = logic.previousExercise([{ ...rows[0], sessionId: "", number: 1 }], "Press hombro en máquina");
+  assert.equal(legacy.count, null);
+  assert.equal(legacy.byNumber.size, 0);
+  assert.equal(logic.numberValue("45-50"), null);
+  assert.equal(logic.numberValue("42,5"), 42.5);
+});
 test("reconoce nombres históricos, rangos y peso por lado sin inventar repeticiones", () => {
   const history = [
     { exercise: "Prensa piernas", date: "2025-01-01", weight: 125 },

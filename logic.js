@@ -27,6 +27,36 @@
     }
     return result;
   }
+  function numberValue(value, integer = false) {
+    const text = String(value == null ? "" : value).trim();
+    if (!(integer ? /^\d+$/ : /^\d+(?:[.,]\d+)?$/).test(text)) return null;
+    const number = Number(text.replace(",", "."));
+    return Number.isFinite(number) ? number : null;
+  }
+  function previousExercise(history, name, currentId) {
+    const rows = history.filter(row => normalize(row.exercise) === normalize(name) &&
+      (!currentId || row.sessionId !== currentId));
+    if (!rows.length) return null;
+    const groups = new Map();
+    for (const row of rows) {
+      const key = row.sessionId ? "session:" + row.sessionId : "row:" + row.row;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(row);
+    }
+    const sessions = [...groups.values()].map(group => {
+      const latest = group.slice().sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")) || b.row - a.row)[0];
+      return { latest, rows: group };
+    }).sort((a, b) => String(b.latest.date || "").localeCompare(String(a.latest.date || "")) || b.latest.row - a.latest.row);
+    const selected = sessions[0];
+    const byNumber = new Map();
+    if (selected.latest.sessionId) {
+      selected.rows.slice().sort((a, b) => a.row - b.row).forEach(row => {
+        const number = numberValue(row.number, true);
+        if (number !== null && number > 0) byNumber.set(number, row);
+      });
+    }
+    return { latest: selected.latest, byNumber, count: selected.latest.sessionId && byNumber.size ? byNumber.size : null };
+  }
   function historyAfter(history, cutoff) {
     return history.filter(row => row.row > cutoff);
   }
@@ -149,6 +179,23 @@
   function calisNotesText(unit, assistance, notes) {
     return "[CALISTENIA_V1] " + JSON.stringify({ unit, assistance }) + "\n" + notes;
   }
+  function cardioNotes(notes) {
+    const text = String(notes || "");
+    const match = /^\[CARDIO_V1\] ([^\n]*)\n/.exec(text);
+    if (match) {
+      try {
+        const meta = JSON.parse(match[1]);
+        if (meta && typeof meta.distance === "number" && Number.isFinite(meta.distance) && meta.distance >= 0)
+          return { distance: meta.distance, notes: text.slice(match[0].length) };
+      } catch (error) {
+        if (!(error instanceof SyntaxError)) throw error;
+      }
+    }
+    return { distance: null, notes: text };
+  }
+  function cardioNotesText(distance, notes) {
+    return distance === null ? notes : "[CARDIO_V1] " + JSON.stringify({ distance }) + "\n" + notes;
+  }
   function formatWorkout(session, history) {
     const loads = latestLoads(history);
     return "🔥 " + session.type.toLocaleUpperCase("es") + "\n\n🎯 Objetivo: " + session.goal + "\n\n" +
@@ -157,5 +204,5 @@
         return (index + 1) + ". " + ex.name + " " + ex.sets + "x" + ex.reps + (row ? " (" + loadText(row) + ")" : "");
       }).join("\n");
   }
-  window.FofisanoLogic = { normalize, isAllowed, latestLoads, historyAfter, lastHistoryRow, availableExercises, generate, sessionExercise, replacementOptions, loadText, calisNotes, calisNotesText, formatWorkout };
+  window.FofisanoLogic = { normalize, isAllowed, latestLoads, numberValue, previousExercise, historyAfter, lastHistoryRow, availableExercises, generate, sessionExercise, replacementOptions, loadText, calisNotes, calisNotesText, cardioNotes, cardioNotesText, formatWorkout };
 }());
